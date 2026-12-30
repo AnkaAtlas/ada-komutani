@@ -155,7 +155,11 @@ export function canPlace(nation, type, cx, cz, rot) {
   if (![0, 1, 2, 3].includes(rot) || !Number.isInteger(cx) || !Number.isInteger(cz)) return { ok: false, err: 'Geçersiz konum' };
   if (hqLevel(nation) < def.hq) return { ok: false, err: `Karargâh seviye ${def.hq} gerekli` };
   if (nation.buildings.filter((b) => b.type === type).length >= def.max) return { ok: false, err: 'Bu binadan daha fazla kurulamaz' };
-  const occ = occupancy(nation), cells = footprintCells(type, cx, cz, rot);
+  return fits(nation, type, cx, cz, rot);
+}
+/** Yalnız yer denetimi: kara, boşluk, kıyı */
+function fits(nation, type, cx, cz, rot) {
+  const def = BUILDINGS[type], occ = occupancy(nation), cells = footprintCells(type, cx, cz, rot);
   for (const [x, z] of cells) {
     if (!inGrid(x, z) || !nation.cells[cellIdx(x, z)]) return { ok: false, err: 'Zemin kara olmalı: önce denizi doldur' };
     if (occ.has(cellIdx(x, z))) return { ok: false, err: 'Burada başka bina var' };
@@ -166,10 +170,10 @@ export function canPlace(nation, type, cx, cz, rot) {
   }
   return { ok: true };
 }
-/** Kurulu bina yeni yere taşınabilir mi (para ve durum hariç); kendi eski yeriyle çakışabilir. */
+/** Kurulu bina yeni yere taşınabilir mi (durum hariç); kendi eski yeriyle çakışabilir. */
 export function canMove(nation, b, cx, cz, rot) {
-  if (b.type === 'hq') return { ok: false, err: 'Karargâh taşınamaz' }; if (b.cx === cx && b.cz === cz && b.rot === rot) return { ok: false, err: 'Bina zaten burada' };
-  return canPlace({ ...nation, buildings: nation.buildings.filter((o) => o.id !== b.id) }, b.type, cx, cz, rot);
+  if (![0, 1, 2, 3].includes(rot) || !Number.isInteger(cx) || !Number.isInteger(cz)) return { ok: false, err: 'Geçersiz konum' }; if (b.cx === cx && b.cz === cz && b.rot === rot) return { ok: false, err: 'Bina zaten burada' };
+  return fits({ ...nation, buildings: nation.buildings.filter((o) => o.id !== b.id) }, b.type, cx, cz, rot);
 }
 /** Doldurulabilir mi: ızgara içi, deniz, sırada değil, karaya (ya da sıradakine / extra'ya) komşu. extra: Set<idx> */
 export function canFill(nation, idx, extra) {

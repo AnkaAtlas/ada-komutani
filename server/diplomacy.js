@@ -1,6 +1,6 @@
 // İlişki geçişleri: ittifak, düşmanlık, savaş, barış. Her geçiş rel yayını + gerekiyorsa haber ve banner üretir.
 import { WAR_PREP, AI_PERSONALITIES } from '../shared/config.js';
-import { relKey, relation, relStatus, isShielded, isOnline } from './world.js';
+import { relKey, relation, relStatus, isShielded, isOnline, rootOf } from './world.js';
 import { repChange } from './rules.js';
 import { marketImpact } from './market.js';
 
@@ -15,7 +15,7 @@ export function setRel(world, a, b, patch) {
   const k = relKey(a, b), r = { status: 'peace', since: world.time, warAt: 0, by: 0, offer: null, ...world.relations.get(k), ...patch };
   world.relations.set(k, r); world.dirtyRel = true; world.out.all({ t: 'rel', k, r }); return r;
 }
-export const banner = (world, n, title, text, kind = 'info') => { if (n && !n.isAI && n.accountId != null) world.out.to(n.accountId, { t: 'banner', title, text, kind }); };
+export const banner = (world, n, title, text, kind = 'info') => { n = rootOf(world, n); if (n && !n.isAI && n.accountId != null) world.out.to(n.accountId, { t: 'banner', title, text, kind }); };
 /** Belirli durumdaki devletlerin listesi */
 export function withStatus(world, id, status) {
   const o = []; for (const [k, r] of world.relations) if (r.status === status) { const i = k.indexOf(':'), a = +k.slice(0, i), b = +k.slice(i + 1); if (a === id) o.push(b); else if (b === id) o.push(a); } return o;
@@ -132,7 +132,7 @@ function peace(world, n, to) {
 
 const OPS = { ally, accept, reject, breakAlly, enemy, unenemy, war, peace };
 export function diploAct(world, nation, a, otherId) {
-  const o = Number.isSafeInteger(otherId) ? world.nations.get(otherId) : null;
+  const o = Number.isSafeInteger(otherId) ? rootOf(world, world.nations.get(otherId)) : null; // fethedilmiş ada için muhatap sahibidir
   if (!o) return err('Böyle bir devlet yok'); if (o.id === nation.id) return err('Bunu kendi devletine yapamazsın');
   return OPS[a](world, nation, o);
 }

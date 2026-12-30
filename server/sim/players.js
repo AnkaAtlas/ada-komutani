@@ -2,13 +2,14 @@
 import { UNITS, WEAPONS, FLARES, VEHICLE_TYPES, INFANTRY_WEAPONS, LAND_Y, PLAYER_HP } from '../../shared/config.js';
 import { frontSpawn, homeSpawn, unitSpawn, inTerritory } from '../../shared/terrain.js';
 import { WEAPON_INDEX } from '../../shared/protocol.js';
-import { relStatus, activeBuilding, canDamage, isActive } from '../world.js';
+import { relStatus, activeBuilding, canDamage, isActive, islandsOf } from '../world.js';
 import { simOf, addEnt, removeEnt, placeEnt, gridMove, setFlag, stock, branchMul, rot, rotInv, V, F, sendCorrect, queryUnits, emitShot, yawOf, seenBy } from './state.js';
 import { groundY, supportY, insideBox, pathBlocked, pushOut, distToBuilding, segB, boxesAt } from './collide.js';
 import { hurt, destroy } from './damage.js';
 import { fireProj } from './projectiles.js';
 import { launch } from './missiles.js';
-import { returnRaids } from './raids.js';
+import { returnRaids, startTrip, beachPoint } from './raids.js';
+import { carry } from './convoy.js';
 import { returnArmies, armiesOf } from './army.js';
 
 export const PROTECT = 3, COMBAT_LOCK = 8, REGEN_DELAY = 6, REGEN = 14, PARK_TIME = 300, LAG_TICKS = 3, MAX_VEHICLES_OUT = 6;
@@ -56,7 +57,7 @@ export function spawnFoot(world, p, where) {
 // ---------- Hareket ----------
 const VMAX = { soldier: 10.5, land: 1.4, sea: 1.4, heli: 1.45, plane: 1.5 };
 export function handleMove(world, session, m) {
-  const p = playerOf(world, session); if (!p || !m) return; const e = entOf(world, p); if (!e || m.id !== e.id || e.hp <= 0) return;
+  const p = playerOf(world, session); if (!p || !m || session.watch?.ride) return; /* gemide: yeri sunucu belirler */ const e = entOf(world, p); if (!e || m.id !== e.id || e.hp <= 0) return;
   if (!vec3(m.p) || !vec3(m.v) || !Array.isArray(m.q) || m.q.length !== 4 || !m.q.every(fin)) return;
   const ql = Math.hypot(m.q[0], m.q[1], m.q[2], m.q[3]); if (ql < 0.9 || ql > 1.1) return;
   const now = world.time, S = simOf(world), foot = e.cls === 'soldier', el = Math.min(1, Math.max(0, now - p.moveAt)); p.moveAt = now;
@@ -150,28 +151,53 @@ const inCombat = (world, p) => world.time - p.hurtAt < COMBAT_LOCK;
 /** where: front | home | ally (to: müttefik devlet) */
 export function deploy(world, p, where, to = 0) {
   if (where !== 'front' && where !== 'home' && where !== 'ally') return err('Geçersiz bölge'); const s = p.session, e = world.ents.get(s.entId), ally = where === 'ally';
-  if (ally && (!world.nations.has(to) || relStatus(world, s.nationId, to) !== 'ally')) return err('Yalnız müttefikinin üssüne gidebilirsin');
+  if (ally && (!world.nations.has(to) || !['ally', 'self'].includes(relStatus(world, s.nationId, to)))) return err('Yalnız kendi adalarına ve müttefikinin üssüne gidebilirsin');
   if (s.vehId) return err('Önce araçtan in'); if (!e && ally) return err('Önce yeniden doğmalısın'); if (!e) { p.where = where; return ok({ respawnAt: s.respawnAt }); }
   if (inCombat(world, p)) return err('Çatışmadayken intikal edilemez: 8 saniye hasar almadan bekle');
   endWatch(p); const q = spot(world, p, where, ally ? to : 0); placeEnt(world, e, q[0], q[1], q[2], q[3]); e.flags = 0; e.hp = Math.max(e.hp, e.maxHp * 0.5); e.protUntil = world.time + PROTECT; p.fresh = true; p.where = ally ? 'home' : where; p.bail = 0; refill(p); resetMove(world, p, e); return ok({ x: e.x, z: e.z });
 }
 
+/** Ada kaybında: araç stoğa, oyuncu yeni adasının karargâhına. Cephedeyken olduğu yerde kalır */
+export function movePlayerHome(world, p, force = false) {
+  const s = p.session, v = world.ents.get(s.vehId); p.where = 'home'; if (v) { toStock(world, v); s.vehId = 0; s.entId = 0; spawnFoot(world, p, 'home'); return; }
+  const e = world.ents.get(s.entId); if (!e || (!force && e.x * e.x + e.z * e.z < 500 * 500)) return; endWatch(p); const q = spot(world, p, 'home'); placeEnt(world, e, q[0], q[1], q[2], q[3]); e.flags = 0; e.protUntil = world.time + PROTECT; p.fresh = true; p.bail = 0; resetMove(world, p, e);
+}
 // ---------- Uzaktan izleme ----------
 /** args: {raid:id} | {front:true} | {} (bitir). İzlerken asker olduğu yerde durur; vurulursa izleme biter. */
 export function watch(world, p, args) {
-  const s = p.session, e = world.ents.get(s.entId); if (!args.raid && !args.front) { endWatch(p); return ok(); } if (s.vehId) return err('İzlemek için önce araçtan in'); if (!e) return err('Önce yeniden doğmalısın'); if (inCombat(world, p)) return err('Çatışmadayken izlenemez: 8 saniye hasar almadan bekle');
-  const w = { raid: args.raid || 0, x: 0, z: 0, t0: world.time }; if (!aimWatch(world, p, w)) return err(w.raid ? 'Baskın bulunamadı' : 'Cephede piyaden yok'); s.watch = w; return ok({ x: w.x, z: w.z });
+  const s = p.session, e = world.ents.get(s.entId); if (!args.raid && !args.front) { const ride = s.watch?.ride; endWatch(p); if (ride) { p.where = 'home'; movePlayerHome(world, p, true); } return ok(); } if (s.watch?.ride) return err('Gemidesin'); if (s.vehId) return err('İzlemek için önce araçtan in'); if (!e) return err('Önce yeniden doğmalısın'); if (inCombat(world, p)) return err('Çatışmadayken izlenemez: 8 saniye hasar almadan bekle');
+  const w = { raid: args.raid || 0, ride: !!args.ride, x: 0, z: 0, t0: world.time }; if (w.ride) { const r = simOf(world).raids.find((q) => q.id === w.raid && q.from === s.nationId); if (!r || r.state !== 'out') return err('Gemiye yalnız filo yoldayken binilir'); if (!shipsIn(r)) return err('Bu baskında binilecek gemi yok'); } if (!aimWatch(world, p, w)) return err(w.raid ? 'Baskın bulunamadı' : 'Cephede piyaden yok'); s.watch = w; if (w.ride) p.fresh = false; return ok({ x: w.x, z: w.z });
 }
+const shipsIn = (r) => (r.units.landing || 0) + (r.units.destroyer || 0) + (r.units.patrol || 0) + (r.units.rifleman || 0) + (r.units.jeep || 0) + (r.units.apc || 0) + (r.units.tank || 0) > 0;
+/** Çıkarma gemisine atlayıp başka bir adaya git */
+export function sail(world, n, p, to) {
+  const t = world.nations.get(to), s = p.session; if (!t) return err('Böyle bir ada yok'); if (s.vehId) return err('Önce araçtan in'); if (!world.ents.get(s.entId)) return err('Önce yeniden doğmalısın'); if (s.watch?.ride) return err('Zaten gemidesin'); if (inCombat(world, p)) return err('Çatışmadayken gemiye binilemez: 8 saniye hasar almadan bekle');
+  const r = startTrip(world, n, t); if (!r.ok) return r; const w = watch(world, p, { raid: r.data.id, ride: true }); return w.ok ? ok({ id: r.data.id, eta: r.data.eta, ...w.data }) : w;
+}
+const ridersOf = (world, r) => [...simOf(world).players.values()].filter((p) => p.session.watch?.ride && p.session.watch.raid === r.id);
+/** Gemideki oyuncuları taşır; gemi kıyıya varınca indirir */
+export function stepRiders(world) {
+  const S = simOf(world); for (const p of S.players.values()) {
+    const w = p.session.watch; if (!w?.ride) continue; const e = world.ents.get(p.session.entId), r = S.raids.find((q) => q.id === w.raid); if (!e || !r) { endWatch(p); continue; }
+    const had = w.ship, sunk = !!had?.removed && had.hp <= 0, ship = carry(world, r, e, w); // yolculuktan saldırıya geçerken gemi nesnesi değişir: batma sayılmaz p.lx = e.x; p.lz = e.z; p.moveAt = world.time;
+    if (r.state === 'attack' && r.real) { w.landT ??= world.time + 100; const beached = ship && ship.type === 'landing' && ship.ai.beachP && (ship.ai.unT || !ship.ai.beach); if (beached || !ship || world.time > w.landT || sunk) dropRider(world, p, e, world.nations.get(r.to), sunk); } else if (sunk && !ship) { endWatch(p, 'Gemin battı, üssüne dönüyorsun'); movePlayerHome(world, p, true); }
+  }
+}
+function dropRider(world, p, e, to, sunk) {
+  let x = e.x, z = e.z; if (to) { const b = beachPoint(world, to, Math.atan2(e.z - to.z, e.x - to.x)); x = b.lx; z = b.lz; } const o = pushOut(world, x, z, 0.5, LAND_Y); e.protUntil = world.time + PROTECT; e.flags = 0; placeEnt(world, e, o.x, Math.max(groundY(world, o.x, o.z), -1.2), o.z, to ? Math.atan2(o.x - to.x, o.z - to.z) : 0); if (sunk) e.hp = Math.max(1, e.hp * 0.5); p.where = 'home'; p.bail = 0; refill(p); endWatch(p, sunk ? 'Gemin battı, kıyıya yüzdün' : 'Kıyıya çıktın'); resetMove(world, p, e);
+}
+/** Filo dağılırken: to varsa kıyıya, yoksa herkes üssüne */
+export function landRiders(world, r, to) { for (const p of ridersOf(world, r)) { const e = world.ents.get(p.session.entId); if (to && e) dropRider(world, p, e, to, false); else { endWatch(p, 'Filo geri döndü, üssündesin'); movePlayerHome(world, p, true); } } }
 function aimWatch(world, p, w) {
-  const S = simOf(world), id = p.session.nationId; if (!w.raid) { w.x = w.z = 0; return armiesOf(S).has(id); } const r = S.raids.find((q) => q.id === w.raid && q.from === id && q.state !== 'return'), to = r && world.nations.get(r.to); if (!to) return false; w.x = to.x; w.z = to.z; return true;
+  const S = simOf(world), id = p.session.nationId; if (!w.raid) { w.x = w.z = 0; return armiesOf(S).has(id); } const r = S.raids.find((q) => q.id === w.raid && q.from === id && q.state !== 'return'), to = r && world.nations.get(r.to); if (!to) return false; const sea = r.state === 'out' || w.ride; w.x = sea ? r.x : to.x; w.z = sea ? r.z : to.z; return true;
 }
 export function endWatch(p, why = '') { const s = p.session; if (!s.watch) return; s.watch = null; s.send({ t: 'watch', on: false, why }); }
 function board(world, p, v) { endWatch(p); const e = world.ents.get(p.session.entId); if (e) { p.footHp = e.hp; removeEnt(world, e); } const s = p.session; s.entId = 0; s.vehId = v.id; v.driver = s.accountId; v.pid = s.accountId; v.nationId = s.nationId; v.role = 'player'; setFlag(v, F.DRIVEN, true); v.stirAt = world.time; p.reloadUntil = 0; p.bail = 0; resetMove(world, p, v); }
 const PAD = { sea: 6, land: 3, heli: 4, plane: 5 };
 export function spawnVehicle(world, n, p, type) {
-  if (!VEHICLE_TYPES.includes(type)) return err('Bilinmeyen araç'); const s = p.session, e = world.ents.get(s.entId); if (s.vehId) return err('Zaten bir araçtasın'); if (!e) return err('Önce yeniden doğmalısın');
+  if (p.session.watch?.ride) return err('Gemidesin: önce ayrıl'); if (!VEHICLE_TYPES.includes(type)) return err('Bilinmeyen araç'); const s = p.session, e = world.ents.get(s.entId); if (s.vehId) return err('Zaten bir araçtasın'); if (!e) return err('Önce yeniden doğmalısın');
   if (inCombat(world, p) && !inTerritory(n, e.x, e.z)) return err('Çatışmadayken araç çağrılamaz'); if (!((n.units[type] || 0) >= 1)) return err(`Stokta ${UNITS[type].name} yok`);
-  const S = simOf(world), b = activeBuilding(world, n, UNITS[type].from); if (!b) return err('Üretim binası çalışmıyor'); const at = unitSpawn(n, b, type); if (!at) return err('Aracın çıkacağı yer yok');
+  const S = simOf(world), isl = islandsOf(world, n).filter((c) => activeBuilding(world, c, UNITS[type].from)).sort((c, d) => Math.hypot(c.x - e.x, c.z - e.z) - Math.hypot(d.x - e.x, d.z - e.z))[0], b = isl && activeBuilding(world, isl, UNITS[type].from); if (!b) return err('Üretim binası çalışmıyor'); /* en yakın adandan çıkar */ const at = unitSpawn(isl, b, type); if (!at) return err('Aracın çıkacağı yer yok');
   const R = Math.hypot(UNITS[type].size[0], UNITS[type].size[2]) / 2;
   for (const u of queryUnits(S, at.x, at.z, 70, []).slice()) {
     if (u.cls === 'soldier' || Math.abs(u.y - at.y) > 12 || Math.hypot(u.x - at.x, u.z - at.z) > Math.max(u.hl, u.hw) + R + PAD[UNITS[type].cls]) continue;
@@ -182,7 +208,7 @@ export function spawnVehicle(world, n, p, type) {
   const v = addEnt(world, type, n.id, at.x, at.y, at.z, at.yaw, { role: 'player' }); if (v.cls === 'plane') v.flags |= F.GEAR; v.protUntil = world.time + PROTECT; board(world, p, v); return ok({ id: v.id });
 }
 export function storeVehicle(world, n, p) {
-  const s = p.session, v = world.ents.get(s.vehId); if (!v) return err('Bir araçta değilsin'); const o = world.nations.get(v.owner), b = o && nearBuilding(world, o, v, UNITS[v.type].from, 90 + v.hl); if (!b) return err('Aracı kendi üretim binasının 90 m yakınına getir');
+  const s = p.session, v = world.ents.get(s.vehId); if (!v) return err('Bir araçta değilsin'); const own = world.nations.get(v.owner), o = own && islandsOf(world, own).find((c) => nearBuilding(world, c, v, UNITS[v.type].from, 90 + v.hl)), b = o && nearBuilding(world, o, v, UNITS[v.type].from, 90 + v.hl); if (!b) return err('Aracı kendi üretim binasının 90 m yakınına getir');
   if (Math.hypot(v.vx, v.vy, v.vz) > 14 || (v.def.branch === 'air' && v.y - supportY(world, v.x, v.z, v.y) > 4)) return err('Önce dur');
   if (inCombat(world, p)) return err('Çatışmadayken araç depolanamaz'); const q = unitSpawn(o, b, 'rifleman'), at = pushOut(world, b.type === 'airbase' || b.type === 'helipad' ? v.x : q.x, b.type === 'airbase' || b.type === 'helipad' ? v.z : q.z, 0.5, LAND_Y); const x = at.x, z = at.z;
   toStock(world, v); const e = makeFoot(world, p, x, supportY(world, x, z, LAND_Y + 1.5), z, q.yaw); e.hp = Math.max(1, Math.min(e.maxHp, p.footHp || e.maxHp)); return ok();
@@ -217,7 +243,7 @@ export function stepPlayers(world, dt) {
       if (e.cls === 'soldier') stepFoot(world, p, e, dt); else if (!e.removed) stepDriven(world, S, p, e, dt);
     }
     s.lastHurt = p.hurtAt; S.obs.push(p); p.x = p.lx; p.z = p.lz;
-    if (s.watch) { if (!e || e.removed || p.hurtAt > s.watch.t0) endWatch(p, 'Askerin vuruldu, izleme bitti'); else if (!aimWatch(world, p, s.watch)) endWatch(p, s.watch.raid ? 'Baskın bitti, birlikler dönüyor' : 'Cephede piyaden kalmadı'); else S.obs.push(s.watch); }
+    if (s.watch) { if (!e || e.removed || (p.hurtAt > s.watch.t0 && !s.watch.ride)) endWatch(p, 'Askerin vuruldu, izleme bitti'); else if (!aimWatch(world, p, s.watch)) endWatch(p, s.watch.raid ? 'Baskın bitti, birlikler dönüyor' : 'Cephede piyaden kalmadı'); else S.obs.push(s.watch); }
     sendYou(world, p, entOf(world, p));
   }
   for (let i = S.units.length - 1; i >= 0; i--) { const u = S.units[i]; if (u.role === 'parked') { if (now - u.parkedAt > PARK_TIME) toStock(world, u); } else if (u.role === 'wreck') stepWreck(world, u, dt); }

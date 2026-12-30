@@ -32,7 +32,7 @@ export function openDb(dataDir) {
     sesGet: db.prepare('SELECT s.account_id id, a.name FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?'),
     sesDel: db.prepare('DELETE FROM sessions WHERE token_hash=?'),
     sesPrune: db.prepare('DELETE FROM sessions WHERE expires_at<=?'),
-    natPut: db.prepare('INSERT INTO nations VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, score=excluded.score, data=excluded.data'),
+    natPut: db.prepare('INSERT INTO nations VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slot=excluded.slot, is_ai=excluded.is_ai, name=excluded.name, score=excluded.score, data=excluded.data'),
     natAll: db.prepare('SELECT * FROM nations ORDER BY id'),
     relDel: db.prepare('DELETE FROM relations'), relPut: db.prepare('INSERT INTO relations VALUES(?,?)'), relAll: db.prepare('SELECT * FROM relations'),
     metaPut: db.prepare('INSERT INTO meta VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v'), metaGet: db.prepare('SELECT v FROM meta WHERE k=?'),
@@ -65,7 +65,7 @@ export function openDb(dataDir) {
     /** Kirli her şeyi tek işlemde yazar. full: hepsi. afield: devlet id -> sahadaki birlikler (stoğa eklenerek yazılır). Yazım başarısızsa kirli işaretleri korunur. */
     save(world, full = false, afield = null) {
       if (closed) return;
-      const ids = full ? [...world.nations.keys()] : [...world.dirty], rel = full || world.dirtyRel;
+      const ids = (full ? [...world.nations.keys()] : [...world.dirty]).sort((a, b) => a - b), /* küçük id önce: adasını kaybeden eski yuvasını bırakmadan yeni sahibi yazılamaz */ rel = full || world.dirtyRel;
       tx(() => {
         for (const id of ids) { const n = world.nations.get(id); if (n) putNation(n, afield?.get(id)); }
         if (rel) { q.relDel.run(); for (const [k, r] of world.relations) q.relPut.run(k, JSON.stringify(r)); }

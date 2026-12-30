@@ -61,7 +61,7 @@ export function radarSees(world, n, u) {
 export function stepContacts(world) {
   const S = simOf(world), all = [...S.players.values()]; if (!all.length) return;
   for (const p of all) {
-    if ((S.tick + p.session.accountId * 7) % 20) continue; const n = world.nations.get(p.session.nationId); if (!n) continue; const me = world.ents.get(p.session.vehId || p.session.entId), list = [], radars = [n]; for (const o of world.nations.values()) if (o.id !== n.id && o.buildings.some((b) => b.type === 'radar') && relStatus(world, n.id, o.id) === 'ally') radars.push(o);
+    if ((S.tick + p.session.accountId * 7) % 20) continue; const n = world.nations.get(p.session.nationId); if (!n) continue; const me = world.ents.get(p.session.vehId || p.session.entId), list = [], radars = [n]; for (const o of world.nations.values()) if (o.id !== n.id && o.buildings.some((b) => b.type === 'radar') && ['ally', 'self'].includes(relStatus(world, n.id, o.id))) radars.push(o);
     for (const u of S.units) {
       if (u.nationId === n.id || u.hp <= 0 || u === me) continue; const big = u.cls !== 'soldier' && u.cls !== 'land'; const d = Math.hypot(u.x - p.x, u.z - p.z);
       let see = d < (u.cls === 'soldier' ? 110 : u.cls === 'land' ? 260 : 800); if (!see && big) { const R = me ? ONBOARD[me.type] || 0 : 0; see = d < R * (u.armor === 'air' && u.y < LOW_ALT ? 0.5 : 1) || radars.some((r) => radarSees(world, r, u)); } if (!see) continue;

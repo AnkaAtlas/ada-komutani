@@ -9,10 +9,13 @@ const S = [
 ];
 const G = [
   ['Para', 'Cephe Adası\'nda düşman vur, gelir tesisi kur, hisse ve tahvil al. Gelir her saniye işler.'],
+  ['Ek kazanç', 'Görevler ekranında üç görev döner; bitince ödülü kendiliğinden yatar. Aynı yerden barışta olduğun devletlere ticaret gemisi yolla.'],
   ['Arazi', 'Tabletten Denizi doldur\'a bas, kıyıya bitişik kareleri seç. Her yeni kare biraz daha pahalıdır.'],
   ['Savaş', 'Düşman ilan ettiğinle birlikleriniz çatışır. Binalar ancak savaş ilanından 30 sn sonra vurulabilir.'],
   ['Piyade', 'Ordu > Cephe bölümünden piyade yolla: vurdukları her askerin ödülünün yarısı senindir. Baskınlarını ve cephedeki birliğini İzle düğmesiyle uzaktan seyredebilirsin.'],
   ['Müttefik', 'Diplomasi ya da haritadan müttefikini seç, Üssüne git\'e bas. Birbirinize zarar veremezsiniz.'],
+  ['Filo', 'Baskına savaş gemisi ve uçak da ekleyebilirsin. Filo yoldayken Gemiye bin dersen askerlerinle karaya çıkarsın. Çıkarma gemin varsa haritadan ada seçip Gemiyle git.'],
+  ['Fetih', 'Savaştığın devletin karargâhını yık: adası binalarıyla senin olur, geliri sana akar. Üs ve İnşaat ekranından hangi adanı yöneteceğini seç.'],
   ['İtibar', 'Müttefike savaş açmak itibarı 30 puan düşürür. İtibarı düşük devlete kimse kolay güvenmez.'],
   ['Koruma', 'Yeni oyuncuya 15 dakika, yenilene 10 dakika kalkan verilir. Çevrimdışıyken üssün vurulamaz. Savaş açarsan kalkanın kalkar.'],
   ['Kalkış', 'Tam gaz ver, 250 km/sa üstünde burnu yavaşça kaldır, takımı topla. Hız düşerse kanat taşımaz: burnu indir.'],

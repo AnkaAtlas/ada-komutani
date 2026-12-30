@@ -57,13 +57,17 @@ export const buildingUpgradeCost = (type, level) => Math.round(BUILDINGS[type].c
 export const HQ_UPGRADE = { 2: 3000, 3: 10000, 4: 28000, 5: 70000 }; // hedef seviye -> maliyet
 export const MAX_HQ = 5;
 export const SELL_RATIO = 0.5;
+// Ticaret seferi: yük (en az min, en çok perLevel x karargâh seviyesi), uzaklıkla artan kâr, küçük korsan riski
+export const TRADE = { min: 200, perLevel: 1000, max: 2, risk: 0.04, loss: 0.3 };
+export const tradeRate = (d, ally) => Math.round((0.08 + Math.min(0.1, d / 50000) + (ally ? 0.04 : 0)) * 1000) / 1000, tradeTime = (d) => Math.round(60 + Math.min(120, d / 50));
+// Fetih: karargâhı bir oyuncu yıkarsa ada onun olur. COLONY_MAX: ana ada dışında en çok ada.
+// CONQUER_PLAYERS false ise oyuncuların adası alınamaz, yalnız ganimet verilir (yapay zekâ adaları yine alınır).
+export const COLONY_MAX = 8, CONQUER_PLAYERS = true;
 // Cepheye yollanan piyade: devlet başına ve toplam sınır; tecrübeli birlik daha dayanıklı ve isabetlidir (ARMY_AIM: sapma çarpanı)
-export const ARMY_MAX = 12, ARMY_TOTAL = 48, ARMY_HP = 2, ARMY_AIM = 0.7;
+export const ARMY_MAX = 12, ARMY_TOTAL = 48, ARMY_HP = 2.8, ARMY_AIM = 0.7;
 export const INFANTRY_SHARE = 0.5; // yapay zekâ piyadenin vurduğu askerden devletine kalan ödül payı
-export const MOVE_COST_RATIO = 0.1, MOVE_TIME_RATIO = 0.3; // bina taşıma: yatırılan paranın ve kurulum süresinin payı
 /** Binaya bugüne dek yatırılan para */
 export const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? HQ_UPGRADE[l + 1] : buildingUpgradeCost(b.type, l); return c; };
-export const moveCost = (b) => Math.max(25, Math.ceil(invested(b) * MOVE_COST_RATIO));
 
 // Savunma binalarının silahı
 export const DEFENSE = {

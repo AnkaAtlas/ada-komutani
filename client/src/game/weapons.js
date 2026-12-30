@@ -39,7 +39,7 @@ export function createWeapons({ engine, net, store, audio, world, views, cam, pl
   W.flare = () => { if (UNITS[modelType(player.type)]?.branch !== 'air' || now() < W.flareAt || !(store.you?.flares > 0)) return; W.flareAt = now() + FLARES.cooldown; net.send({ t: 'flare' }); };
 
   /** Bu devlete ateş edilebilir mi (yer: x,z) */
-  W.hostile = (nid, x, z) => { if (!nid || nid === store.nationId) return false; const r = store.relTo(nid); if (r.status === 'war' && net.time() >= (r.warAt || 0)) return true; if (inFrontZone(x, z)) return r.status !== 'ally'; return r.status === 'enemy'; };
+  W.hostile = (nid, x, z) => { if (!nid || nid === store.nationId) return false; const r = store.relTo(nid); if (r.status === 'self') return false; if (r.status === 'war' && net.time() >= (r.warAt || 0)) return true; if (inFrontZone(x, z)) return r.status !== 'ally'; return r.status === 'enemy'; };
   const live = (v) => v && v.def && v.obj && v.hp > 0 && !v.own;
 
   /** Işını birim kutularına karşı sınar; en yakın t */

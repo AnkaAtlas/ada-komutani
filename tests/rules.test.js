@@ -13,7 +13,7 @@ function world() {
   const w = createWorld(); w.log = []; w.msgs = []; w.out.news = (t, k, ids) => w.log.push({ t, k, ids }); w.out.to = (id, m) => w.msgs.push({ id, m });
   w.simApi = { simAct: (_w, n, a, args) => ({ ok: true, data: { a, args } }) }; initMarket(w); return w;
 }
-const human = (w, name = 'İnsan' + acc, online = true) => { const accountId = acc++, n = R.createNation(w, { name, color: '#2f6fde', emblem: 1, isAI: false, accountId }); if (online) w.sessions.set(accountId, { accountId, nationId: n.id, entId: 0, vehId: 0 }); return n; };
+const human = (w, name = 'İnsan' + acc, online = true) => { const accountId = acc++, n = R.createNation(w, { name, color: '#2f6fde', emblem: 1, isAI: false, accountId }); n.missions = ['kill', 'crate', 'raze'].map((k) => ({ k, n: 99, have: 0, pay: 1 })); /* rastgele görev ödülü para hesabını bozmasın */ if (online) w.sessions.set(accountId, { accountId, nationId: n.id, entId: 0, vehId: 0 }); return n; };
 const ai = (w, personality = 'tuccar') => { const n = R.createNation(w, { name: 'Aİ ' + w.nations.size, isAI: true, personality }); n.shieldUntil = 0; return n; };
 const run = (w, sec, dt = 0.5) => { for (let t = 0; t < sec; t += dt) { w.time += dt; R.stepRules(w, dt); } };
 const act = (w, n, a, args, s = { entId: 0 }) => R.act(w, n, a, args, s);
@@ -24,16 +24,14 @@ test('createNation: en küçük boş yuva, başlangıç parası, karargâh, kalk
   const w = world(), a = human(w), b = human(w); assert.deepEqual([a.slot, b.slot], [0, 1]); assert.equal(a.money, START_MONEY); assert.ok(isShielded(w, a));
   assert.deepEqual([hqOf(a).cx, hqOf(a).cz], [15, 15]); w.slots.delete(0); w.nations.delete(a.id); assert.equal(human(w).slot, 0);
 });
-test('taşıma: ücret, yeni yer, eski yerle çakışma, kurallar', () => {
-  const w = world(), n = human(w); n.money = 5000; const at = findPlace(n, 'oil'), bid = good(act(w, n, 'build', { type: 'oil', ...at })).data.bid, b = () => n.buildings.find((q) => q.id === bid), i0 = n.income;
+test('taşıma: bedava, anında, eski yerle çakışabilir, kurallar', () => {
+  const w = world(), n = human(w); n.money = 5000; const at = findPlace(n, 'oil'), bid = good(act(w, n, 'build', { type: 'oil', ...at })).data.bid, b = () => n.buildings.find((q) => q.id === bid);
   const spot = (type) => { for (let cz = 0; cz < 32; cz++) for (let cx = 0; cx < 32; cx++) if (canPlace(n, type, cx, cz, 0).ok) return { cx, cz, rot: 0 }; };
-  bad(act(w, n, 'move', { bid, ...spot('oil') }), /İnşaat/); w.time += 100; R.economy(w, n); b().level = 2; b().hp -= 10; const old = b(), hp = old.hp, money = n.money, to = spot('oil'), cost = Math.ceil((BUILDINGS.oil.cost * 1.9) * 0.1);
-  const r = good(act(w, n, 'move', { bid, ...to })); assert.equal(r.data.cost, cost); assert.equal(n.money, money - cost); assert.deepEqual([b().cx, b().cz, b().level, b().hp], [to.cx, to.cz, 2, hp]); assert.notEqual(b(), old, 'taret ve füze kayıtları için yeni nesne');
-  assert.equal(n.buildings.filter((q) => q.type === 'oil').length, 1); assert.ok(b().doneAt > w.time); assert.equal(n.income, i0); assert.ok(canPlace(n, 'oil', at.cx, at.cz, at.rot).ok, 'eski yer boşalır'); w.time += 100; R.economy(w, n); assert.ok(n.income > i0);
-  bad(act(w, n, 'move', { bid, ...to }), /zaten/); bad(act(w, n, 'move', { bid, cx: 0, cz: 0, rot: 0 }), /kara/); bad(act(w, n, 'move', { bid, cx: 15, cz: 15, rot: 0 }), /başka bina/); bad(act(w, n, 'move', { bid, cx: 1.5, cz: 'a', rot: 9 }), /Geçersiz/); bad(act(w, n, 'move', { bid: 1, cx: 5, cz: 5, rot: 0 }), /Karargâh/); bad(act(w, n, 'move', { bid: 99 }), /bulunamadı/);
-  n.money = 0; bad(act(w, n, 'move', { bid, ...at }), /bakiye/); n.money = 5000; w.raidedAt = new Map([[n.id, w.time - 5]]); bad(act(w, n, 'move', { bid, ...at }), /ateş/); w.time += 61; good(act(w, n, 'move', { bid, ...at }));
-  // kendi eski karelerinin bir kısmına kayabilir
-  const big = { id: n.nextId++, type: 'barracks', ...findPlace(n, 'barracks'), level: 1, hp: 100, maxHp: 100, doneAt: 0 }; n.buildings.push(big); const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ cx: big.cx + x, cz: big.cz + z, rot: big.rot })); assert.ok(near.some((q) => act(w, n, 'move', { bid: big.id, ...q }).ok));
+  bad(act(w, n, 'move', { bid, ...spot('oil') }), /İnşaat/); w.time += 100; R.economy(w, n); b().level = 2; b().hp -= 10; const old = b(), hp = old.hp, money = n.money, inc = n.income, to = spot('oil');
+  good(act(w, n, 'move', { bid, ...to })); assert.equal(n.money, money); assert.deepEqual([b().cx, b().cz, b().level, b().hp], [to.cx, to.cz, 2, hp]); assert.notEqual(b(), old, 'taret ve füze kayıtları için yeni nesne'); R.economy(w, n); assert.ok(n.income >= inc, 'üretim durmaz'); assert.ok(canPlace(n, 'oil', at.cx, at.cz, at.rot).ok, 'eski yer boşalır');
+  bad(act(w, n, 'move', { bid, ...to }), /zaten/); bad(act(w, n, 'move', { bid, cx: 0, cz: 0, rot: 0 }), /kara/); bad(act(w, n, 'move', { bid, cx: 15, cz: 15, rot: 0 }), /başka bina/); bad(act(w, n, 'move', { bid, cx: 1.5, cz: 'a', rot: 9 }), /Geçersiz/); bad(act(w, n, 'move', { bid: 99 }), /bulunamadı/);
+  w.raidedAt = new Map([[n.id, w.time - 5]]); bad(act(w, n, 'move', { bid, ...at }), /ateş/); w.time += 61; good(act(w, n, 'move', { bid, ...at }));
+  const hq = hqOf(n), near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ cx: hq.cx + x, cz: hq.cz + z, rot: hq.rot })); assert.ok(near.some((q) => act(w, n, 'move', { bid: 1, ...q }).ok), 'karargâh da taşınır, kendi eski karelerine kayabilir'); assert.equal(hqOf(n).level, 1);
 });
 test('inşaat: para düşer, süre dolunca gelir artar, satış yarısını verir', () => {
   const w = world(), n = human(w); n.money = 1000; const at = findPlace(n, 'oil'), r = good(act(w, n, 'build', { type: 'oil', ...at })); assert.equal(n.money, 400);
@@ -105,7 +103,7 @@ test('ittifak teklifi: spam, ret, zaman aşımı; düşmanlık tek taraflı', ()
   good(act(w, a, 'enemy', { to: b.id })); assert.ok(canDamage(w, b.id, a.id, 9000, 9000)); bad(act(w, b, 'unenemy', { to: a.id })); good(act(w, a, 'unenemy', { to: b.id })); assert.equal(relStatus(w, a.id, b.id), 'peace');
 });
 test('karargâh düşünce: ganimet, barış, yenilgi kalkanı, yarı can', () => {
-  const w = world(), a = human(w), b = human(w); b.shieldUntil = 0; b.money = 4000; a.money = 0; good(act(w, a, 'war', { to: b.id })); w.time += 40; hqOf(b).hp = 0; R.buildingDestroyed(w, b, hqOf(b), a.id);
+  const w = world(), a = ai(w), b = human(w); b.shieldUntil = 0; b.money = 4000; a.money = 0; good(act(w, a, 'war', { to: b.id })); w.time += 40; /* oyuncu yıkarsa ada el değiştirir: conquest.test.js */ hqOf(b).hp = 0; R.buildingDestroyed(w, b, hqOf(b), a.id);
   assert.equal(a.money, 4000 * LOOT_RATIO); assert.equal(b.money, 3000); assert.equal(relStatus(w, a.id, b.id), 'peace'); assert.ok(isShielded(w, b)); assert.equal(hqOf(b).hp, 1500); assert.equal(a.stats.wins, 1); assert.equal(b.stats.losses, 1);
   b.buildings.push({ id: 7, type: 'oil', cx: 14, cz: 14, rot: 0, level: 1, hp: 0, maxHp: 500, doneAt: 0 }); R.buildingDestroyed(w, b, b.buildings[1], a.id); assert.equal(b.buildings.length, 1);
 });

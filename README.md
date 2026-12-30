@@ -24,7 +24,10 @@ seviye 1 kara, 2 deniz ve hava savunma, 3 helikopter, savaş uçağı ve muhrip,
 | 1-4 | Silah seç | B, M | İnşaat, harita |
 
 Uçak: W ile gaz, Shift ile art yakıcı, yaklaşık 220 km/sa'i geçince fareyi yukarı çek.
-Kurulu bir binayı taşımak için: Tablet > Üs > **Taşı**. Ücreti binaya yatırdığın paranın onda biridir; karargâh taşınamaz.
+Binaların yerini değiştirmek için: Tablet > **Düzenleme**. Binayı planda sürükle, R ile döndür. Ücretsizdir ve hemen olur.
+Fetih: savaştığın devletin karargâhını yıkarsan adası binalarıyla senin olur ve geliri sana akar (en çok 8 ada). Hangi adanı yöneteceğini Üs ya da İnşaat ekranından seçersin. Adasını kaybeden oyuncu parası ve birlikleriyle yeni bir küçük adada sürdürür; bunu kapatmak için `shared/config.js` içinde `CONQUER_PLAYERS = false`.
+Filo: Tablet > Ordu > Baskın ekranından piyadeyle birlikte savaş gemisi ve uçak gönder. Yoldayken **İzle** ile gemideki askerlerini gör ya da **Gemiye bin** ile onlarla karaya çık. Çıkarma gemin varsa haritada bir ada seçip **Gemiyle git**.
+Para: Tablet > **Görevler** ekranındaki üç dönen görev ve ticaret seferleri ek kazanç sağlar.
 Cepheye piyade: Tablet > Ordu > **Cephe**. Vurdukları her askerin ödülünün yarısı senindir. Baskını ya da cephedeki birliğini **İzle** düğmesiyle uzaktan seyredebilirsin (Boşluk: sıradaki birlik, F: bitir).
 Müttefik üssüne gitmek için: Tablet > Diplomasi > müttefikini seç > **Üssüne git**.
 Yağmur görüntüsünü kapatmak için: Tablet > Ayarlar > Görüntü > **Yağmur görüntüsü**. Yalnız senin ekranını etkiler.

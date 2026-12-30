@@ -22,7 +22,7 @@ Bu dosyalar orkestratöre aittir: DEĞİŞTİRME. Hata ya da eksik görürsen so
 
 Sunucu -> istemci:
 - `hello {time, accountId, nationId, nations:[özet+ayrıntı], relations:[[k,r]], market, weather, players:[[accId,ad]], news, chat}`; ardından `me`, `you`.
-- `nation {n}`: `{id,name,color,emblem,isAI,personality,online,slot,x,z,score,reputation,hqLevel,shieldUntil,landCount,cells(base64),fillQueue:[{idx,at}],buildings:[{id,type,cx,cz,rot,level,hp,maxHp,doneAt}]}`.
+- `nation {n}`: `{id,name,color,emblem,isAI,personality,online,slot,x,z,score,reputation,hqLevel,shieldUntil,landCount,owner(0: bağımsız; değilse adayı ele geçiren devlet),cells(base64),fillQueue:[{idx,at}],buildings:[{id,type,cx,cz,rot,level,hp,maxHp,doneAt}]}`.
 - `nations {list}`: aynı alanların cells/fillQueue/buildings'siz özeti; ~2 sn'de bir, yalnız değişenler.
 - `rel {k, r:{status:'peace'|'enemy'|'ally'|'war', since, warAt, by, offer:{type:'ally'|'peace',from,at}|null}}`
 - `me {me:{money,income,power:{prod,use,ratio},units,research,weapons,stocks,bonds,score,reputation,shieldUntil,stats,intel}}` (en çok 2 Hz, değişince)
@@ -44,7 +44,7 @@ Sunucu -> istemci:
 - `act {id, a, args}` -> `res`
 
 ## act işlemleri (args)
-build{type,cx,cz,rot} fill{cells:[idx]} frontSend{count} frontRecall{} watch{raid:id | front:true | (boş: bitir)} upgrade{bid} move{bid,cx,cz,rot} sell{bid} repair{bid} buyUnit{type,count} sellUnit{type,count} research{branch} buyWeapon{id}
+build{type,cx,cz,rot} fill{cells:[idx]} (build, fill, upgrade, move, sell, repair: on=<ele geçirilmiş ada id> ile o adada) trade{to,amount} skipMission{i} sail{to} frontSend{count} frontRecall{} watch{raid:id | front:true | (boş: bitir)} upgrade{bid} move{bid,cx,cz,rot} sell{bid} repair{bid} buyUnit{type,count} sellUnit{type,count} research{branch} buyWeapon{id}
 stockBuy{sym,qty} stockSell{sym,qty} bondBuy{kind,amount} (vade dolunca otomatik ödenir)
 ally{to} accept{from} reject{from} breakAlly{to} enemy{to} unenemy{to} war{to} peace{to} gift{to,amount} spy{to} setProfile{name,color,emblem}
 raid{to,units:{type:n}} recallRaid{id}

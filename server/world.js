@@ -7,6 +7,7 @@ import { BUILDINGS, buildingLevelMul } from '../shared/config.js';
  * @typedef {Object} Nation
  * @property {number} id @property {string} name @property {string} color @property {number} emblem 0..11
  * @property {boolean} isAI @property {string|null} personality @property {number|null} accountId
+ * @property {number} [owner] fethedilmiş ada ise sahibi olan devletin id'si; parası, birliği ve ilişkisi yoktur, hepsi sahibinindir
  * @property {number} slot @property {number} x @property {number} z ada merkezi
  * @property {number} money @property {number} score @property {number} reputation 0..100
  * @property {Uint8Array} cells @property {{idx:number,at:number}[]} fillQueue at: bitiş zamanı
@@ -44,19 +45,25 @@ export function createWorld() {
 }
 
 export const relKey = (a, b) => (a < b ? a + ':' + b : b + ':' + a);
-export const relation = (world, a, b) => world.relations.get(relKey(a, b)) || { status: 'peace', since: 0, warAt: 0, by: 0, offer: null };
-export const relStatus = (world, a, b) => (a === b ? 'self' : relation(world, a, b).status);
+/** Fethedilmiş adada sahibi, değilse kendisi */
+export const rootOf = (world, n) => (n?.owner ? world.nations.get(n.owner) || n : n);
+export const rootId = (world, id) => world.nations.get(id)?.owner || id;
+/** Devletin bütün adaları; ana ada başta */
+export const islandsOf = (world, n) => { const o = [n]; for (const c of world.nations.values()) if (c.owner === n.id) o.push(c); return o; };
+const rawRel = (world, a, b) => world.relations.get(relKey(a, b)) || { status: 'peace', since: 0, warAt: 0, by: 0, offer: null };
+export const relation = (world, a, b) => rawRel(world, rootId(world, a), rootId(world, b));
+export const relStatus = (world, a, b) => { a = rootId(world, a); b = rootId(world, b); return a === b ? 'self' : rawRel(world, a, b).status; };
 /** Savaş ilan edilmiş VE hazırlık süresi dolmuş */
-export const atWar = (world, a, b) => { if (a === b) return false; const r = relation(world, a, b); return r.status === 'war' && world.time >= r.warAt; };
+export const atWar = (world, a, b) => { a = rootId(world, a); b = rootId(world, b); if (a === b) return false; const r = relation(world, a, b); return r.status === 'war' && world.time >= r.warAt; };
 export const nationAtSlot = (world, slot) => world.nations.get(world.slots.get(slot));
 export const nationAt = (world, x, z) => { const s = slotAt(x, z); const n = s < 0 ? null : nationAtSlot(world, s); return n && inTerritory(n, x, z) ? n : null; };
-export const isOnline = (world, nation) => nation.isAI || (nation.accountId != null && world.sessions.has(nation.accountId));
-export const isShielded = (world, nation) => nation.shieldUntil > world.time || !isOnline(world, nation);
+export const isOnline = (world, n0) => { const nation = rootOf(world, n0); return nation.isAI || (nation.accountId != null && world.sessions.has(nation.accountId)); };
+export const isShielded = (world, nation) => nation.shieldUntil > world.time || (!!nation.owner && rootOf(world, nation).shieldUntil > world.time) || !isOnline(world, nation);
 
 /** Hasar izni. Binalar yalnız etkin savaşta ve kalkansızken; birlikler cephede müttefik olmayan herkese, dışarıda düşman/savaşa açık. */
 export function canDamage(world, from, to, x, z, isBuilding = false) {
   if (from === to) return false;
-  const st = relStatus(world, from, to);
+  const st = relStatus(world, from, to); if (st === 'self') return false;
   if (isBuilding) { const n = world.nations.get(to); return atWar(world, from, to) && !!n && !isShielded(world, n); }
   if (inFrontZone(x, z)) return st !== 'ally';
   return st === 'enemy' || atWar(world, from, to);

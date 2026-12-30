@@ -24,7 +24,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
   const player = createPlayer({ net, store, settings, world, cam, input, views, audio, engine });
   const wp = createWeapons({ engine, net, store, audio, world, views, cam, player, input });
   const build = createBuild({ engine, net, store, ui, audio, input, cam });
-  const watch = createWatch({ net, store, settings, ui, views, cam, input, audio });
+  const watch = createWatch({ net, store, settings, ui, views, cam, input, audio, player });
   let correct = null, wantId = 0, deadAt = 0, deadPos = { x: 0, y: 5, z: 60 }, running = true, stopped = false, warnT = 0, mkT = 0, useBusy = false, tabletWas = false, clock = 0, lastLock = null, gunHeld = false, slow = 0;
 
   const hud = {
@@ -88,7 +88,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
     } finally { useBusy = false; }
   }
   /** Kendi üretim binasının yanında mı */
-  function factory() { const n = store.mine(), s = player.s; if (!n?.buildings || !inTerritory(n, s.x, s.z)) return null; for (const b of n.buildings) { if (!['warfactory', 'port', 'helipad', 'airbase'].includes(b.type) || b.doneAt > net.time() || b.hp <= 0) continue; const p = buildingPose(n, b), R = b.type === 'airbase' ? 125 : 32; if (Math.hypot(p.x - s.x, p.z - s.z) < R) return b; } return null; }
+  function factory() { const s = player.s, n = store.islands().find((q) => inTerritory(q, s.x, s.z)); if (!n?.buildings) return null; for (const b of n.buildings) { if (!['warfactory', 'port', 'helipad', 'airbase'].includes(b.type) || b.doneAt > net.time() || b.hp <= 0) continue; const p = buildingPose(n, b), R = b.type === 'airbase' ? 125 : 32; if (Math.hypot(p.x - s.x, p.z - s.z) < R) return b; } return null; }
 
   // ---------- HUD ----------
   const W = () => canvas.clientWidth || innerWidth, H = () => canvas.clientHeight || innerHeight;
@@ -100,7 +100,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
     for (const v of views.map.values()) {
       if (v.own || !v.obj || (v.def && v.hp <= 0)) continue; const d = v.dist;
       if (v.type === 'crate') { if (d < 900) k = mark(k, v.x, v.y + 1.6, v.z, 'crate', 'Sandık', d, '#ffd35a', null, null); continue; } if (!v.def) continue;
-      const rel = relOf(v.nationId), hostile = wp.hostile(v.nationId, v.x, v.z), air = v.def.armor === 'air', max = v.cls === 'soldier' ? (rel === 'self' || rel === 'ally' ? 260 : 110) : air ? 4500 : v.cls === 'sea' ? 2600 : 700; if (d > max) continue;
+      const rel = relOf(v.nationId), hostile = wp.hostile(v.nationId, v.x, v.z), air = v.def.armor === 'air', max = v.cls === 'soldier' && watch.on ? 75 : v.cls === 'soldier' ? (rel === 'self' || rel === 'ally' ? 260 : 110) : air ? 4500 : v.cls === 'sea' ? 2600 : 700; if (d > max) continue;
       if (rel === 'peace' && !hostile && d > 220 && !v.pid) continue; if (v.flags & F.DRIVEN ? false : v.speed < 1 && d > 60 && v.cls !== 'soldier' && rel !== 'war' && rel !== 'enemy' && !v.pid && rel !== 'self') continue;
       if (hostile && !air) { // görüş hattı: seyrek yenilenir
         if (!(v.losT > T())) { v.losT = T() + 0.35 + Math.random() * 0.2; v1.set(v.x - c.x, v.y + v.def.size[1] * 0.75 - c.y, v.z - c.z); const L = v1.length(); v1.divideScalar(L || 1); v.los = world.ray(c, v1, L, true).t >= L - 3; } if (!v.los) continue; }
@@ -108,6 +108,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
       const name = v.pid ? store.players.get(v.pid) || 'Oyuncu' : v.cls === 'soldier' ? '' : v.def.name; k = mark(k, v.x, v.y + v.def.size[1] + 0.35, v.z, v.pid ? 'player' : hostile ? 'war' : rel, name, d, hostile ? COL.war : COL[rel] || COL.peace, v.hp / (v.maxHp || 1), v.pid && v.cls === 'soldier' ? 'dot' : modelType(v.type));
     }
     if (me) { const q = hqOf(me), p = q && buildingPose(me, q), d = p ? Math.hypot(p.x - c.x, p.z - c.z) : 0; if (p && d > 90) k = mark(k, p.x, 20, p.z, 'home', 'Üssün', d, COL.self); }
+    for (const n of store.islands()) if (n !== me) { const d = Math.hypot(n.x - c.x, n.z - c.z); if (d > 300 && d < 8000) k = mark(k, n.x, 20, n.z, 'home', n.name, d, COL.self); }
     const df = Math.hypot(c.x, c.z); if (df > FRONT_RADIUS + 60) k = mark(k, 0, 30, 0, 'front', 'Cephe', df, '#ff9a4d');
     // savaştaki devletlerin karargâhı
     for (const n of store.nations.values()) { if (n.id === store.nationId || !n.buildings) continue; const r = store.relTo(n.id); if (r.status !== 'war') continue; const q = hqOf(n); if (!q) continue; const p = buildingPose(n, q), d = Math.hypot(p.x - c.x, p.z - c.z); if (d < 6000) k = mark(k, p.x, 20, p.z, 'objective', n.name, d, COL.war, q.hp / q.maxHp); }
@@ -117,7 +118,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
     for (const c of store.contacts) if (!views.get(c.id)) l.push({ x: c.x, z: c.z, kind: c.type, rel: c.rel });
   }
   function incoming() {
-    const l = hud.incoming; l.length = 0; const s = player.s; if (!s || player.cls === 'soldier') return; for (const v of views.map.values()) { if (v.type !== 'missile' || v.nationId === store.nationId) continue; const dx = s.x - v.x, dy = s.y - v.y, dz = s.z - v.z, d = Math.hypot(dx, dy, dz), sp = v.speed || 1; if (d > 3500 || (dx * v.vx + dy * v.vy + dz * v.vz) / (d * sp) < 0.85) continue; l.push({ yaw: yawTo(-dx, -dz), dist: d }); } l.sort((a, b) => a.dist - b.dist); if (l.length > 4) l.length = 4;
+    const l = hud.incoming; l.length = 0; const s = player.s; if (!s || player.cls === 'soldier') return; for (const v of views.map.values()) { if (v.type !== 'missile' || store.relTo(v.nationId).status === 'self') continue; const dx = s.x - v.x, dy = s.y - v.y, dz = s.z - v.z, d = Math.hypot(dx, dy, dz), sp = v.speed || 1; if (d > 3500 || (dx * v.vx + dy * v.vy + dz * v.vz) / (d * sp) < 0.85) continue; l.push({ yaw: yawTo(-dx, -dz), dist: d }); } l.sort((a, b) => a.dist - b.dist); if (l.length > 4) l.length = 4;
   }
   const pt = (n, p) => (p ? project(p.x, p.y, p.z, pools.pt[n] ||= {}) : null);
   function fillHud(dt) {
@@ -151,7 +152,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
     if (player.s) {
       const w = WEAPONS[wp.id], right = input.right && input.active() && !idle, foot = player.cls === 'soldier'; player.aiming = foot && right && !wp.reloading() && !player.s.swim; const scope = foot && player.aiming && wp.id === 'sniper'; let z = 1; if (foot) z = player.aiming ? w?.zoom || 1.5 : 1; else if (right) z = player.cls === 'plane' ? 2 : wp.id === 'tank_cannon' || wp.id === 'destroyer_gun' ? 4 : 2.6; player.zoomK = z;
       // büyük adımları bölmek fizikte yapılır; burada yalnız girdi
-      player.update(dt, { zoom: z, idle }); const v = views.ownView(); const firing = T() < wp.firingUntil; if (v) { v.aiming = player.aiming || T() - wp.lastShot < 1.2 ? 1 : player.s.run ? 0 : 0.6; player.apply(v, wp.tur, firing); } views.move(dt);
+      player.update(dt, { zoom: z, idle }); const v = views.ownView(); const firing = T() < wp.firingUntil; if (v && !watch.on?.ride) { v.aiming = player.aiming || T() - wp.lastShot < 1.2 ? 1 : player.s.run ? 0 : 0.6; player.apply(v, wp.tur, firing); } views.move(dt);
       const vw = v || Object.assign(proxy, player.pose, { type: player.type, cls: player.cls, def: player.def, obj: null, vx: player.s.vx, vy: player.s.vy, vz: player.s.vz, yaw: cam.yaw }); vw.fx = -Math.sin(vw.yaw); vw.fz = -Math.cos(vw.yaw); const sk = clamp(Math.hypot(player.s.vx, player.s.vy, player.s.vz) / player.def.speed, 0, 1.2);
       if (watch.on) watch.update(dt); else if (build.mode) build.update(dt); else { build.update(dt); if (v?.obj) { v.obj.position.set(v.x, v.y, v.z); if (!foot) v.obj.quaternion.set(v.qx, v.qy, v.qz, v.qw); } if (foot) cam.foot(vw, dt, { aim: player.aiming, zoom: z, scope, crouch: player.s.crouch > 0.5, swim: player.s.swim }); else if (player.cls === 'plane') cam.plane(vw, dt, { cockpit: player.cockpit, assist: settings.v.flightMode !== 'direct', speedK: sk, zoom: z }); else cam.orbit(vw, dt, { cockpit: player.cockpit, zoom: z, speedK: sk * 0.6 }); }
       engine.camera.updateMatrixWorld(); if (!watch.on) wp.update(dt, vw, !idle); player.send(wp.tur, firing); if (v) { v.ay = foot ? cam.yaw : wp.tur.ay; v.ap = foot ? cam.pitch : wp.tur.ap; }

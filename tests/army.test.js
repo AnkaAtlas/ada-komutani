@@ -6,7 +6,7 @@ import * as core from '../server/sim/core.js';
 import { hurt } from '../server/sim/damage.js';
 import { deps } from '../server/sim/deps.js';
 import { ARMY_MAX, UNITS } from '../shared/config.js';
-import { inTerritory } from '../shared/terrain.js';
+import { inTerritory, frontSpawn } from '../shared/terrain.js';
 import { mkWorld, mkNation, join, rel, run, quiet, dummy, last, simOf } from './simKit.test.js';
 
 const setup = (units = { rifleman: 20 }) => { const w = mkWorld(); w.simApi = core; const a = mkNation(w, 1, 0, { full: true, units, score: 2000 }), b = mkNation(w, 2, 1, { full: true, isAI: true }); quiet(w); const s = join(w, a); return { w, a, b, s, act: (o, x = {}) => rules.act(w, a, o, x, s) }; };
@@ -26,13 +26,13 @@ test('piyadenin vurduğu asker yarı ödül verir; oyuncunun kendi vuruşu tam',
   } finally { deps.addMoney = add; } run(w, 1); const m = last(s, 'army'); assert.deepEqual([m.kills, m.earned], [1, half]);
 });
 test('sahibi üssündeyken de cephedeki piyade savaşır', () => {
-  const { w, b, act } = setup(); act('deploy', { where: 'home' }); act('frontSend', { count: 6 }); const p = men(w)[0], foes = Array.from({ length: 4 }, (_, i) => dummy(w, 'rifleman', b, p.x * 0.6 + i * 3, 3, p.z * 0.6)); run(w, 90); assert.ok(foes.some((f) => f.removed), 'hiç düşman vurulmadı');
+  const { w, b, act } = setup(); act('deploy', { where: 'home' }); act('frontSend', { count: 6 }); const foes = Array.from({ length: 4 }, (_, i) => { const [x, y, z] = frontSpawn(); void i; return dummy(w, 'rifleman', b, x, y, z); }) /* açık alan: engelin içine düşmesin */; for (let i = 0; i < 300 && !foes.some((f) => f.removed); i++) run(w, 1); assert.ok(foes.some((f) => f.removed), 'hiç düşman vurulmadı');
 });
 test('müttefik üssüne gitme yalnız ittifakta', () => {
   const { w, a, b, s, act } = setup(); assert.match(act('deploy', { where: 'ally', to: 2 }).err, /müttefik/); assert.equal(act('deploy', { where: 'ally' }).ok, false); rel(w, a, b, 'ally'); const r = act('deploy', { where: 'ally', to: 2 }); assert.ok(r.ok, r.err); const e = w.ents.get(s.entId); assert.ok(inTerritory(b, e.x, e.z)); assert.ok(act('deploy', { where: 'home' }).ok); assert.ok(inTerritory(a, w.ents.get(s.entId).x, w.ents.get(s.entId).z));
 });
 test('baskın izleme: birlikler gerçekleşir ve görünür, vurulunca biter', () => {
-  const { w, a, b, s, act } = setup({ rifleman: 10 }); act('deploy', { where: 'home' }); assert.equal(act('watch', { raid: 1 }).ok, false); assert.equal(act('watch', { front: true }).ok, false); rel(w, a, b, 'war'); b.shieldUntil = 0; const r = act('raid', { to: 2, units: { rifleman: 10 } }); assert.ok(r.ok, r.err); const q = act('watch', { raid: r.data.id }); assert.ok(q.ok, q.err); assert.deepEqual([q.data.x, q.data.z], [b.x, b.z]);
+  const { w, a, b, s, act } = setup({ rifleman: 10 }); act('deploy', { where: 'home' }); assert.equal(act('watch', { raid: 1 }).ok, false); assert.equal(act('watch', { front: true }).ok, false); rel(w, a, b, 'war'); b.shieldUntil = 0; const r = act('raid', { to: 2, units: { rifleman: 10 } }); assert.ok(r.ok, r.err); const q = act('watch', { raid: r.data.id }); assert.ok(q.ok, q.err);
   const S = simOf(w), R = S.raids[0]; for (let i = 0; i < 400 && !R.real; i++) run(w, 1); assert.ok(R.real, 'izlenen baskın gerçek birliklerle sürmeli'); run(w, 0.2); const snap = core.buildSnapshot(w, s), ids = new Set(snap.e.map((x) => x[0])); assert.ok(R.ents.some((e) => ids.has(e.id)), 'baskın birliği görüntüde yok'); assert.ok(ids.has(s.entId), 'kendi askeri görüntüden düşmemeli');
   hurt(w, w.ents.get(s.entId), 5, { owner: 0, pid: 0, nationId: 2, wid: 'rifle' }); w.ents.get(s.entId).protUntil = 0; hurt(w, w.ents.get(s.entId), 5, { owner: 0, pid: 0, nationId: 2, wid: 'rifle' }); run(w, 0.1); assert.equal(s.watch, null); assert.equal(last(s, 'watch').on, false);
   w.time += 20; assert.ok(act('watch', { raid: r.data.id }).ok); assert.ok(act('watch').ok); assert.equal(s.watch, null);

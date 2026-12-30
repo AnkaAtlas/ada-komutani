@@ -8,6 +8,7 @@ import { groundY, insideBox, supportY } from './collide.js';
 import { initSoldier, initVehicle, stepUnitAI } from './ai.js';
 import { reward } from './damage.js';
 import { armiesOf } from './army.js';
+import { deps } from './deps.js';
 
 export const FRONT_MIN = 14, FRONT_MAX = 40;
 export const frontOf = (S) => S.front || (S.front = { squads: [], nextWave: 0, nextVeh: 0, kills: 0, pool: [], poolAt: 0, asleep: false });
@@ -68,6 +69,6 @@ export function sendCargo(world) {
 }
 export function dropCrate(world, x, y, z, vx = 0, vz = 0) { return addEnt(world, 'crate', 0, x, y, z, Math.random() * 6.283, { vx, vz, fall: true, flags: F.CHUTE | F.AIR }); }
 function take(world, p, e, c) {
-  removeEnt(world, c); reward(world, p, Math.round(rnd(CRATE_REWARD[0], CRATE_REWARD[1]) / 10) * 10, 'İkmal sandığı', c);
+  removeEnt(world, c); deps.event(world, world.nations.get(p.session.nationId), 'crate'); reward(world, p, Math.round(rnd(CRATE_REWARD[0], CRATE_REWARD[1]) / 10) * 10, 'İkmal sandığı', c);
   if (Math.random() < 0.45) { if (e.cls === 'soldier') { p.mag = {}; p.reserve = {}; p.reloadUntil = 0; } else for (const w of e.def.weapons) e.ammo[w] = Math.max(e.ammo[w], Math.round(WEAPONS[w].ammo * 0.7)); e.hp = Math.max(e.hp, e.maxHp * (e.cls === 'soldier' ? 1 : 0.6)); p.youDirty = true; }
 }

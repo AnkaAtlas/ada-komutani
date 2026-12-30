@@ -17,7 +17,13 @@ export function createStore() {
     emit(k, v) { const l = subs.get(k); if (l) for (const f of l) f(v); },
     bySlot: (slot) => s.nations.get(s.slots.get(slot)),
     mine: () => s.nations.get(s.nationId),
-    rel: (a, b) => (a === b ? { status: 'self' } : s.relations.get(relKey(a, b)) || { status: 'peace', warAt: 0, offer: null }),
+    /** Fethedilmiş adada sahibinin, değilse kendi id'si */ rootId: (id) => s.nations.get(id)?.owner || id,
+    /** Ana adam ve ele geçirdiklerim */ islands: () => { const o = [], m = s.mine(); if (m) o.push(m); for (const n of s.nations.values()) if (n.owner && n.owner === s.nationId) o.push(n); return o; },
+    /** Tablette ve inşaatta yönetilen ada */ siteId: 0, site: () => { const n = s.nations.get(s.siteId); return n && n.owner === s.nationId ? n : s.mine(); },
+    setSite(id) { s.siteId = id; s.emit('site'); },
+    /** Sunucu işlemine eklenecek ada seçimi */ siteArg: () => { const n = s.site(); return n && n.id !== s.nationId ? { on: n.id } : {}; },
+    /** Yönetilen adanın geliri ve enerjisi */ siteStat: () => { const n = s.site(), i = s.me?.islands?.find((x) => x.id === n?.id); return i || { income: s.me?.income || 0, power: s.me?.power }; },
+    rel: (a, b) => ((a = s.rootId(a)) === (b = s.rootId(b)) ? { status: 'self' } : s.relations.get(relKey(a, b)) || { status: 'peace', warAt: 0, offer: null }),
     relTo: (id) => s.rel(s.nationId, id),
   };
   return s;

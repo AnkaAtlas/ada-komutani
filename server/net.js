@@ -1,7 +1,7 @@
 // WebSocket oturumları: kimlik, ileti doğrulama, hız sınırı, yayınların birleştirilmesi.
 import { WEAPONS } from '../shared/config.js';
 import { packCells, countLand, hqLevel } from '../shared/terrain.js';
-import { relStatus, isOnline } from './world.js';
+import { relStatus, isOnline, rootOf, islandsOf } from './world.js';
 import { act, settleOffline } from './rules.js';
 import { banner } from './diplomacy.js';
 import { tokenHash } from './auth.js';
@@ -35,7 +35,7 @@ const SIM_FN = { move: 'handleMove', fire: 'handleFire', weapon: 'handleWeapon',
 
 // ---------- Görünümler ----------
 export const summary = (world, n) => ({
-  id: n.id, name: n.name, color: n.color, emblem: n.emblem, isAI: n.isAI, personality: n.personality, online: isOnline(world, n), slot: n.slot, x: n.x, z: n.z,
+  id: n.id, name: n.name, color: n.color, emblem: n.emblem, isAI: n.isAI, personality: n.personality, online: isOnline(world, n), slot: n.slot, x: n.x, z: n.z, owner: n.owner || 0,
   score: n.score, reputation: Math.round(n.reputation), hqLevel: hqLevel(n), shieldUntil: n.shieldUntil, landCount: countLand(n.cells),
 });
 export const detail = (world, n) => ({
@@ -44,7 +44,7 @@ export const detail = (world, n) => ({
 });
 export const mine = (n) => ({
   money: Math.round(n.money), income: n.income, power: n.power, units: n.units, research: n.research, weapons: n.weapons, stocks: n.stocks, bonds: n.bonds,
-  score: n.score, reputation: Math.round(n.reputation), shieldUntil: n.shieldUntil, stats: n.stats, intel: n.intel,
+  score: n.score, reputation: Math.round(n.reputation), shieldUntil: n.shieldUntil, stats: n.stats, intel: n.intel, missions: n.missions || [], trades: n.trades || [],
 });
 
 export function createNetServer({ world, sim, auth, log = console.error }) {
@@ -68,10 +68,11 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
       }
     },
     news(text, kind = 'event', nations = []) { const n = { time: world.time, text, kind, nations }; world.news.push(n); if (world.news.length > NEWS_MAX) world.news.splice(0, world.news.length - NEWS_MAX); all({ t: 'news', n }); },
-    nation(n) { nationDirty.add(n.id); }, me(n) { if (!n.isAI) meDirty.add(n.id); },
+    nation(n) { nationDirty.add(n.id); }, me(n) { n = rootOf(world, n); if (!n.isAI) meDirty.add(n.id); },
+    /** Beklemeden yayınla: ada el değiştirirken sıra önemlidir */ nationNow(n) { nationDirty.delete(n.id); lastNation.set(n.id, performance.now()); all({ t: 'nation', n: detail(world, n) }); },
   };
 
-  const sendMe = (s, n) => { const str = JSON.stringify({ t: 'me', me: mine(n) }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
+  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power })) }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
   /** Birleştirilmiş yayınlar; her tikte çağrılır. */
   function flush() {
     const now = performance.now();

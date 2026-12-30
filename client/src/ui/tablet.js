@@ -1,12 +1,12 @@
 // Sahada kullanılan sağlam tablet: kasa, dok, durum çubuğu ve uygulama yaşam döngüsü.
 import { h, icon, setText, setAttr, show, toggle, money, signed, button, isOff } from './dom.js';
 import { hourOf } from '../../../shared/terrain.js';
-import base from './apps/base.js'; import build from './apps/build.js'; import army from './apps/army.js'; import invest from './apps/invest.js';
+import base from './apps/base.js'; import build from './apps/build.js'; import edit from './apps/edit.js'; import army from './apps/army.js'; import invest from './apps/invest.js'; import jobs from './apps/jobs.js';
 import diplo from './apps/diplo.js'; import map from './apps/map.js'; import rank from './apps/rank.js'; import news from './apps/news.js';
 import settingsApp from './apps/settings.js'; import profile from './apps/profile.js'; import help from './apps/help.js';
 
-const APPS = [base, build, army, invest, diplo, map, rank, news, settingsApp, profile, help], KEYS = ['me', 'you', 'nation', 'nations', 'relations', 'market', 'raids', 'army', 'contacts', 'news', 'players', 'weather'];
-const ALIAS = { us: 'base', home: 'base', insaat: 'build', construction: 'build', ordu: 'army', units: 'army', market: 'invest', stocks: 'invest', economy: 'invest', diplomacy: 'diplo', harita: 'map', world: 'map', ranking: 'rank', haberler: 'news', ayarlar: 'settings', options: 'settings', profil: 'profile', account: 'profile', yardim: 'help' };
+const APPS = [base, build, edit, army, jobs, invest, diplo, map, rank, news, settingsApp, profile, help], KEYS = ['me', 'you', 'nation', 'nations', 'relations', 'market', 'raids', 'army', 'site', 'contacts', 'news', 'players', 'weather'];
+const ALIAS = { us: 'base', home: 'base', insaat: 'build', duzenleme: 'edit', construction: 'build', ordu: 'army', units: 'army', market: 'invest', stocks: 'invest', economy: 'invest', diplomacy: 'diplo', harita: 'map', world: 'map', ranking: 'rank', haberler: 'news', ayarlar: 'settings', options: 'settings', profil: 'profile', account: 'profile', yardim: 'help' };
 const WEATHER = { clear: 'Açık', cloudy: 'Bulutlu', rain: 'Yağmur', storm: 'Fırtına' };
 
 export function createTablet({ root, ctx }) {

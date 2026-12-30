@@ -79,6 +79,8 @@ function thinkSoldier(world, S, e, a) {
   if (t) { if (t !== a.t) { a.t = t; const d = Math.hypot(t.x - e.x, t.z - e.z); a.reactAt = now + (0.35 + d * 0.006 + Math.random() * 0.4) * (now - e.hurtAt < 2 ? 0.7 : 1) * Math.sqrt(softness(world, t)); a.mode = 'fight'; a.until = 0; } a.seenAt = now; a.vis = true; a.lsx = t.x; a.lsz = t.z; }
   else { a.vis = false; if (a.t && (now - a.seenAt > 5 || a.t.hp <= 0 || a.t.removed)) { a.t = null; a.mode = 'go'; } }
   if (a.mode === 'go' || !a.t) return;
+  // Kilitlenme: aynı hedef 12 sn'dir isabet almadıysa (tepe ardı, uzak siper) yerinden çık ve yaklaş
+  if (a.t !== a.et) { a.et = a.t; a.etAt = now; } else if (now - Math.max(a.etAt, a.t.hurtAt) > 12) { a.etAt = now; a.push = now + rnd(5, 8); } if (a.push > now) { a.mode = 'fight'; a.crouch = false; a.strafe = 0; a.until = a.push; return; }
   if (now < a.until) return;
   if (a.mode === 'hide') { a.mode = 'peek'; a.until = now + rnd(2, 3.8); }
   else if (a.mode === 'peek' && Math.random() < 0.75) { a.mode = 'hide'; a.until = now + rnd(0.8, 2); }
@@ -94,7 +96,7 @@ export function stepSoldier(world, e, dt) {
     if (a.mode === 'hide') { gx = a.hx; gz = a.hz; sp = 5.2; if (Math.hypot(gx - e.x, gz - e.z) < 0.7) crouch = true; }
     else if (a.mode === 'peek') { gx = a.px; gz = a.pz; sp = 4.2; }
     else if (!a.vis) { gx = a.lsx; gz = a.lsz; sp = 4; }
-    else { sp = 2.8; crouch = a.crouch && d > 25; const away = d > 75 ? 1 : d < 14 ? -1 : 0; if (crouch) { gx = e.x; gz = e.z; } else { gx = e.x + (dx / d * away - dz / d * a.strafe) * 6; gz = e.z + (dz / d * away + dx / d * a.strafe) * 6; } }
+    else { const adv = a.push > now && d > 22; sp = adv ? 4.4 : 2.8; crouch = a.crouch && d > 25; const away = adv || d > 75 ? 1 : d < 14 ? -1 : 0; if (crouch) { gx = e.x; gz = e.z; } else { gx = e.x + (dx / d * away - dz / d * a.strafe) * 6; gz = e.z + (dz / d * away + dx / d * a.strafe) * 6; } }
   } else if (a.b) { const d = Math.hypot(a.bp.x - e.x, a.bp.z - e.z); if (d < 55) { gx = e.x; gz = e.z; crouch = true; face = Math.atan2(-(a.bp.x - e.x), -(a.bp.z - e.z)); } else { gx = a.bp.x; gz = a.bp.z; sp = 5; } }
   // Yürüme
   let mx = gx - e.x, mz = gz - e.z; const md = Math.hypot(mx, mz); if (md > 0.5) { mx /= md; mz /= md; } else { mx = mz = 0; sp = 0; }

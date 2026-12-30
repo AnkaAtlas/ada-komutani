@@ -51,7 +51,7 @@ export function destroy(world, e, src, why = '') {
   if (src && kn) {
     const k = P(world, src.pid);
     if (k) {
-      if (value) { reward(world, k, value, `${victim} ${soldier ? 'etkisiz' : 'imha edildi'}`, e); kn.stats.kills = (kn.stats.kills || 0) + 1; }
+      if (value) { reward(world, k, value, `${victim} ${soldier ? 'etkisiz' : 'imha edildi'}`, e); kn.stats.kills = (kn.stats.kills || 0) + 1; deps.event(world, kn, soldier ? 'kill' : 'vehicle'); }
       k.streak++; if (STREAKS.has(k.streak)) reward(world, k, 25 * Math.min(k.streak, 12), `${k.streak} seri!`, e);
     } else {
       if (!isFront(e.x, e.z)) deps.addScore(world, kn, value / 20);
@@ -75,7 +75,7 @@ export function destroy(world, e, src, why = '') {
 }
 /** Oyuncunun piyadesi asker vurdu: ödülün yarısı devlete */
 function infantryPay(world, S, n, amount, victim, front) {
-  const p = S.players.get(n.accountId), a = front && S.armies?.get(n.id); if (a) { a.kills++; a.earned += amount; a.dirty = true; } if (p) reward(world, p, amount, `Piyaden: ${victim} etkisiz`); else deps.addMoney(world, n, amount);
+  const p = S.players.get(n.accountId), a = front && S.armies?.get(n.id); if (a) { deps.event(world, n, 'front'); a.kills++; a.earned += amount; a.dirty = true; } if (p) reward(world, p, amount, `Piyaden: ${victim} etkisiz`); else deps.addMoney(world, n, amount);
 }
 function playerDied(world, pid, by, w, e) {
   const p = P(world, pid); if (!p) return; const s = p.session; s.entId = 0; s.vehId = 0; s.respawnAt = world.time + RESPAWN_DELAY; p.streak = 0; p.lx = e.x; p.lz = e.z; p.reloadUntil = 0; p.youDirty = true;
@@ -94,7 +94,7 @@ export function damageBuilding(world, n, b, dmg, fromNationId, src = null) {
   if (b.hp > 0.01) { world.out.nation(n); return d; }
   b.hp = 0; emitBoom(world, p.x, p.y + BUILDINGS[b.type].h / 2, p.z, 14 + BUILDINGS[b.type].w * 6, 'building');
   const k = P(world, src?.pid); if (k) { reward(world, k, b.type === 'hq' ? 1500 : 60 + BUILDINGS[b.type].cost * 0.1, `${BUILDINGS[b.type].name} yıkıldı`, p); toKill(world, k, n, b, src); }
-  const r = src?.ref || null; if (r) r.razed = (r.razed || 0) + 1;
+  deps.event(world, world.nations.get(fromNationId), 'raze'); const r = src?.ref || null; if (r) r.razed = (r.razed || 0) + 1;
   deps.buildingDestroyed(world, n, b, fromNationId); simOf(world).nat.delete(n.id); world.out.nation(n); return d;
 }
 function toKill(world, k, n, b, src) { world.out.near(n.x, n.z, 5000, { t: 'kill', by: k.session.name, victim: BUILDINGS[b.type].name, w: src.wid || '', byN: k.session.nationId, vicN: n.id }); }

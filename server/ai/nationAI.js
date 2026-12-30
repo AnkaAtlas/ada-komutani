@@ -3,7 +3,7 @@ import {
   BUILDINGS, UNITS, STOCKS, GRID, AI_PERSONALITIES, HQ_UPGRADE, MAX_HQ, MAX_BUILDING_LEVEL, MAX_RESEARCH, buildingUpgradeCost, researchCost, fillCost, FILL_QUEUE_MAX,
 } from '../../shared/config.js';
 import { canPlace, footprintCells, footprintSize, hqLevel, hqOf, countLand } from '../../shared/terrain.js';
-import { relation, relStatus, isShielded, isOnline, isActive, observed, buildingMaxHp, activeBuilding } from '../world.js';
+import { relation, relStatus, isShielded, isOnline, isActive, observed, buildingMaxHp, activeBuilding, islandsOf } from '../world.js';
 import { act, addMoney, addScore, buildingDestroyed, nationPower, repairCost, repChange, stockCap, foldName } from '../rules.js';
 import { withStatus, makePeace, banner, warBlock } from '../diplomacy.js';
 
@@ -226,9 +226,10 @@ function wars(world, st) {
     const seen = !a.isAI || !b.isAI || observed(world, a.x, a.z) || observed(world, b.x, b.z);
     if (!seen) { f.at = world.time + rnd(60, 120); abstractBattle(world, a, b, f.tally); continue; }
     const n = !a.isAI ? b : !b.isAI ? a : Math.random() < 0.5 ? a : b, foe = n === a ? b : a; f.at = world.time + rnd(150, 240);
-    if (isShielded(world, foe)) continue;
+    if (isShielded(world, foe) && !islandsOf(world, foe).some((c) => !isShielded(world, c))) continue;
     if (world.time - r.since > 480 && Math.random() < 0.6) { if (foe.isAI) makePeace(world, a, b); else act(world, n, 'peace', { to: foe.id }); continue; }
-    const units = raidForce(n, foe), res = units ? act(world, n, 'raid', { to: foe.id, units }) : { ok: false };
+    const aims = islandsOf(world, foe).filter((c) => !isShielded(world, c)), aim = aims.length ? pick(aims) : foe; // fethedilmiş adalar da hedeftir
+    const units = raidForce(n, foe), res = units ? act(world, n, 'raid', { to: aim.id, units }) : { ok: false };
     if (res.ok) { if (!foe.isAI) say(world, n, foe, pick(['Filomuz yola çıktı. Teslim ol, komutan!', 'Bu gece adan bizim olacak.', 'Savunmanı görelim bakalım.'])); } else f.at = world.time + 45;
   }
   if (st.fights.size > 200) for (const [k, f] of st.fights) if (world.time - f.seen > 60) st.fights.delete(k);
@@ -245,7 +246,7 @@ export function think(world, n, st) {
 export function stepNationAI(world, dt) {
   let st = states.get(world); if (!st) states.set(world, st = { cursor: 0, size: -1, slowAt: 0, warsAt: 0, ais: [], humans: [], fights: new Map(), aiWars: 0, hqCap: 3 });
   if (st.size !== world.nations.size || world.time >= st.slowAt) {
-    st.size = world.nations.size; st.slowAt = world.time + 10; st.ais = []; st.humans = []; for (const n of world.nations.values()) (n.isAI ? st.ais : st.humans).push(n);
+    st.size = world.nations.size; st.slowAt = world.time + 10; st.ais = []; st.humans = []; for (const n of world.nations.values()) if (!n.owner) (n.isAI ? st.ais : st.humans).push(n);
     st.hqCap = 3; for (const h of st.humans) st.hqCap = Math.max(st.hqCap, Math.min(MAX_HQ, hqLevel(h) + 1)); // AI en gelişmiş oyuncunun en çok bir seviye önünde
   }
   if (world.time >= st.warsAt) { st.warsAt = world.time + 1; wars(world, st); return; } // ağır taramayı düşünmeyle aynı tike koyma
