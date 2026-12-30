@@ -1,0 +1,252 @@
+// Oyunun ekonomik ve idari kuralları. Tablet işlemlerinin tamamı act() içinden geçer; AI de aynı kapıyı kullanır.
+import {
+  BUILDINGS, UNITS, WEAPONS, INFANTRY_WEAPONS, STOCKS, BONDS, START_MONEY, NEWBIE_SHIELD, DEFEAT_SHIELD, LOOT_RATIO, FILL_TIME, FILL_QUEUE_MAX, fillCost,
+  AI_PER_PLAYER, AI_PERSONALITIES, NATION_COLORS, MAX_BUILDING_LEVEL, buildingLevelMul, buildingUpgradeCost, HQ_UPGRADE, MAX_HQ, SELL_RATIO,
+  MAX_RESEARCH, researchCost, BRANCHES, SPY_COST, SPY_DURATION, GRID,
+} from '../shared/config.js';
+import { starterCells, slotPos, MAX_SLOTS, countLand, canPlace, canFill, hqOf, hqLevel } from '../shared/terrain.js';
+import { isActive, isOnline, activeBuilding, buildingMaxHp, relStatus } from './world.js';
+import { stockBuy, stockSell, bondBuy, payBonds, stepMarket } from './market.js';
+import { diploAct, stepDiplomacy, DIPLO_OPS, banner, withStatus, makePeace } from './diplomacy.js';
+import { developAI, aiNationName, AI_INCOME_MUL, aiMoneyCap } from './ai/nationAI.js';
+
+const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
+const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
+const posInt = (v, max) => Number.isSafeInteger(v) && v > 0 && v <= max;
+const BAD_AMOUNT = 'Geçersiz miktar', NO_MONEY = (c) => err(`Yetersiz bakiye: ${Math.ceil(c)} $ gerekli`);
+export const MAX_AMOUNT = 1e9, OFFLINE_RATIO = 0.25, OFFLINE_MAX = 8 * 3600;
+/** Üretim binası başına stok sınırı (bina seviyesi artırır) */
+export const STOCK_CAP = { rifleman: 40, jeep: 16, apc: 12, tank: 12, patrol: 8, landing: 6, destroyer: 4, heli: 6, fighter: 8, bomber: 6 };
+const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'recallRaid']);
+
+// ---------- Küçük yardımcılar ----------
+export function addMoney(world, n, amount) {
+  if (!n || !Number.isFinite(amount) || !amount) return; n.money = Math.max(0, Math.min(MAX_AMOUNT * 10, n.money + amount)); world.dirty.add(n.id); world.out.me(n);
+}
+export function addScore(world, n, amount) { if (!n || !Number.isFinite(amount) || !amount) return; n.score = Math.max(0, Math.round(n.score + amount)); world.dirty.add(n.id); world.out.me(n); }
+export function repChange(world, n, d) { if (!n || !Number.isFinite(d) || !d) return; n.reputation = Math.max(0, Math.min(100, n.reputation + d)); world.dirty.add(n.id); world.out.me(n); }
+const changed = (world, n) => { economy(world, n); world.dirty.add(n.id); world.out.nation(n); world.out.me(n); };
+const spend = (n, c) => { if (n.money < c) return false; n.money -= c; return true; };
+const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? HQ_UPGRADE[l + 1] : buildingUpgradeCost(b.type, l); return c; };
+export const repairCost = (b) => Math.ceil(invested(b) * SELL_RATIO * Math.max(0, 1 - b.hp / b.maxHp));
+
+/** Harf büyüklüğü ve ı/i farkı gözetmeyen anahtar */
+export const foldName = (s) => String(s).normalize('NFKC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+const NATION_RE = /^[A-Za-z0-9çğıöşüÇĞİÖŞÜâîûÂÎÛ][A-Za-z0-9çğıöşüÇĞİÖŞÜâîûÂÎÛ_ '.\-]{2,23}$/;
+export const cleanNationName = (v) => { if (typeof v !== 'string') return null; const s = v.normalize('NFC').replace(/\s+/g, ' ').trim(); return NATION_RE.test(s) ? s : null; };
+export const nationNameTaken = (world, name, exceptId = 0) => { const k = foldName(name); for (const n of world.nations.values()) if (n.id !== exceptId && foldName(n.name) === k) return true; return false; };
+
+/** Enerji ve gelir özetini yeniler; değişti mi döndürür. */
+export function economy(world, n) {
+  let prod = 0, use = 0, base = 0, dep = 0;
+  for (const b of n.buildings) {
+    if (!isActive(world, b)) continue; const d = BUILDINGS[b.type], m = buildingLevelMul(b.level);
+    if (d.power > 0) prod += d.power * m; else use -= d.power;
+    if (d.power < 0) dep += d.income * m; else base += d.income * m;
+  }
+  const ratio = use > 0 ? Math.min(1, prod / use) : 1, income = Math.round((base + dep * ratio) * (n.isAI ? AI_INCOME_MUL : 1));
+  prod = Math.round(prod * 10) / 10;
+  const diff = n.income !== income || n.power.prod !== prod || n.power.use !== use; n.income = income; n.power = { prod, use, ratio }; return diff;
+}
+/** Kaba askeri güç: birlik + savunma değeri. AI kararları ve casusluk için. */
+export function nationPower(n) {
+  let p = 0; for (const [t, c] of Object.entries(n.units)) if (own(UNITS, t)) p += UNITS[t].cost * c * (1 + 0.1 * (n.research[UNITS[t].branch] || 0));
+  for (const b of n.buildings) if (BUILDINGS[b.type].cat === 'defense') p += BUILDINGS[b.type].cost * 0.6 * buildingLevelMul(b.level); return Math.round(p);
+}
+
+// ---------- Devlet kurma ----------
+export function freeSlot(world) { for (let i = 0; i < MAX_SLOTS; i++) if (!world.slots.has(i)) return i; return -1; }
+export function createNation(world, { name, color, emblem, isAI = false, personality = null, accountId = null }) {
+  const slot = freeSlot(world); if (slot < 0) throw new Error('Boş ada yuvası kalmadı');
+  let id = 1; for (const k of world.nations.keys()) if (k >= id) id = k + 1;
+  const [x, z] = slotPos(slot), hp = buildingMaxHp('hq', 1);
+  const n = {
+    id, name, color: color || NATION_COLORS[id % NATION_COLORS.length], emblem: emblem ?? id % 12, isAI, personality, accountId, slot, x, z,
+    money: START_MONEY, score: 0, reputation: 50, cells: starterCells(slot * 0.73 + 1), fillQueue: [],
+    buildings: [{ id: 1, type: 'hq', cx: 15, cz: 15, rot: 0, level: 1, hp, maxHp: hp, doneAt: 0 }], nextId: 2,
+    units: {}, research: { land: 0, sea: 0, air: 0 }, weapons: ['rifle'], stocks: {}, bonds: [], shieldUntil: world.time + NEWBIE_SHIELD,
+    power: { prod: 0, use: 0, ratio: 1 }, income: 0, intel: {}, stats: { kills: 0, deaths: 0, wins: 0, losses: 0 }, createdAt: world.time, lastOnline: world.time,
+  };
+  economy(world, n); world.nations.set(id, n); world.slots.set(slot, id); world.dirty.add(id); world.out.nation(n); return n;
+}
+const SLOT_RESERVE = 60; // insanlara ayrılan son adalar
+/** AI sayısını en az AI_PER_PLAYER x insan yapar. */
+export function ensureAICount(world) {
+  let humans = 0, ai = 0; for (const n of world.nations.values()) n.isAI ? ai++ : humans++;
+  const kinds = Object.keys(AI_PERSONALITIES), tiers = [0, 1, 0, 2, 1]; let made = 0;
+  while (ai < humans * AI_PER_PLAYER && world.slots.size < MAX_SLOTS - SLOT_RESERVE) {
+    const n = createNation(world, { name: aiNationName(world), color: NATION_COLORS[(ai * 5 + 3) % NATION_COLORS.length], emblem: (ai * 7 + 2) % 12, isAI: true, personality: kinds[(ai * 3 + ((ai / 5) | 0)) % kinds.length] });
+    developAI(world, n, tiers[ai % tiers.length]); economy(world, n); world.dirty.add(n.id); world.out.nation(n); ai++; made++;
+  }
+  return made;
+}
+
+// ---------- İşlemler ----------
+const ownBuilding = (n, bid) => (Number.isSafeInteger(bid) ? n.buildings.find((b) => b.id === bid) : null);
+const ACTS = {
+  build(world, n, { type, cx, cz, rot }) {
+    if (!own(BUILDINGS, type)) return err('Bilinmeyen bina'); const d = BUILDINGS[type];
+    const c = canPlace(n, type, cx, cz, rot); if (!c.ok) return err(c.err);
+    if (!spend(n, d.cost)) return NO_MONEY(d.cost);
+    const hp = buildingMaxHp(type, 1), b = { id: n.nextId++, type, cx, cz, rot, level: 1, hp, maxHp: hp, doneAt: world.time + d.time };
+    n.buildings.push(b); addScore(world, n, d.cost / 40); changed(world, n); return ok({ bid: b.id, doneAt: b.doneAt });
+  },
+  fill(world, n, { cells }) {
+    if (!Array.isArray(cells) || !cells.length || cells.length > FILL_QUEUE_MAX) return err(`Bir seferde 1-${FILL_QUEUE_MAX} kare seçilebilir`);
+    if (!cells.every((i) => Number.isInteger(i) && i >= 0 && i < GRID * GRID)) return err('Geçersiz kare');
+    let left = [...new Set(cells)]; const order = [], set = new Set();
+    if (n.fillQueue.length + left.length > FILL_QUEUE_MAX) return err(`Doldurma sırası dolu (en çok ${FILL_QUEUE_MAX} kare)`);
+    while (left.length) { const next = left.filter((i) => { if (!canFill(n, i, set)) return true; set.add(i); order.push(i); return false; }); if (next.length === left.length) return err('Yalnız karaya bitişik deniz kareleri doldurulabilir'); left = next; }
+    const land = countLand(n.cells) + n.fillQueue.length; let cost = 0; for (let k = 0; k < order.length; k++) cost += fillCost(land + k);
+    if (!spend(n, cost)) return NO_MONEY(cost);
+    let at = Math.max(world.time, n.fillQueue.at(-1)?.at || 0); for (const idx of order) n.fillQueue.push({ idx, at: at += FILL_TIME });
+    changed(world, n); return ok({ cost, doneAt: at });
+  },
+  upgrade(world, n, { bid }) {
+    const b = ownBuilding(n, bid); if (!b) return err('Bina bulunamadı'); if (b.doneAt > world.time) return err('İnşaat sürüyor');
+    const hq = b.type === 'hq'; if (b.level >= (hq ? MAX_HQ : MAX_BUILDING_LEVEL)) return err('Bina en üst seviyede');
+    const cost = hq ? HQ_UPGRADE[b.level + 1] : buildingUpgradeCost(b.type, b.level); if (!spend(n, cost)) return NO_MONEY(cost);
+    const max = buildingMaxHp(b.type, b.level + 1); b.hp = Math.min(max, b.hp + max - b.maxHp); b.maxHp = max; b.level++;
+    b.doneAt = hq ? 0 : world.time + Math.round(BUILDINGS[b.type].time * 0.7); addScore(world, n, cost / 40); changed(world, n);
+    if (hq) { banner(world, n, `Karargâh seviye ${b.level}`, 'Yeni binalar ve araçlar açıldı.', 'good'); if (b.level >= 3) world.out.news(`${n.name} karargâhını ${b.level}. seviyeye yükseltti.`, 'econ', [n.id]); }
+    return ok({ level: b.level, cost });
+  },
+  sell(world, n, { bid }) {
+    const b = ownBuilding(n, bid); if (!b) return err('Bina bulunamadı'); if (b.type === 'hq') return err('Karargâh satılamaz');
+    const gain = Math.floor(invested(b) * SELL_RATIO * Math.max(0, Math.min(1, b.hp / b.maxHp)));
+    n.buildings.splice(n.buildings.indexOf(b), 1); n.money += gain; addScore(world, n, -invested(b) / 40); changed(world, n); return ok({ gain });
+  },
+  repair(world, n, { bid }) {
+    const b = ownBuilding(n, bid); if (!b) return err('Bina bulunamadı'); if (b.hp >= b.maxHp) return err('Bina zaten sağlam');
+    const cost = repairCost(b); if (!spend(n, cost)) return NO_MONEY(cost); b.hp = b.maxHp; changed(world, n); return ok({ cost });
+  },
+  buyUnit(world, n, { type, count = 1 }) {
+    if (!own(UNITS, type) || !UNITS[type].from) return err('Bilinmeyen birlik'); if (!posInt(count, 100)) return err(BAD_AMOUNT);
+    const u = UNITS[type]; if (hqLevel(n) < u.hq) return err(`Karargâh seviye ${u.hq} gerekli`);
+    if (!activeBuilding(world, n, u.from)) return err(`Çalışan bir ${BUILDINGS[u.from].name} gerekli`);
+    const cap = stockCap(world, n, type), have = n.units[type] || 0; if (have + count > cap) return err(`Stok sınırı: en çok ${cap} ${u.name}`);
+    const cost = u.cost * count; if (!spend(n, cost)) return NO_MONEY(cost); n.units[type] = have + count; addScore(world, n, cost / 100); changed(world, n); return ok({ cost, have: have + count });
+  },
+  sellUnit(world, n, { type, count = 1 }) {
+    if (!own(UNITS, type)) return err('Bilinmeyen birlik'); if (!posInt(count, 100)) return err(BAD_AMOUNT);
+    const have = n.units[type] || 0; if (have < count) return err('Stokta bu kadar birlik yok');
+    const gain = Math.floor(UNITS[type].cost * SELL_RATIO) * count; if (have === count) delete n.units[type]; else n.units[type] = have - count;
+    n.money += gain; addScore(world, n, -UNITS[type].cost * count / 100); changed(world, n); return ok({ gain });
+  },
+  research(world, n, { branch }) {
+    if (!own(BRANCHES, branch)) return err('Bilinmeyen araştırma dalı'); const l = n.research[branch] || 0; if (l >= MAX_RESEARCH) return err('Bu dal tamamlandı');
+    const cost = researchCost(l); if (!spend(n, cost)) return NO_MONEY(cost); n.research[branch] = l + 1; addScore(world, n, cost / 40); changed(world, n); return ok({ level: l + 1, cost });
+  },
+  buyWeapon(world, n, { id }) {
+    if (typeof id !== 'string' || !INFANTRY_WEAPONS.includes(id)) return err('Bilinmeyen silah'); const w = WEAPONS[id];
+    if (n.weapons.includes(id)) return err('Bu silaha zaten sahipsin'); if (hqLevel(n) < w.hq) return err(`Karargâh seviye ${w.hq} gerekli`);
+    if (!spend(n, w.cost)) return NO_MONEY(w.cost); n.weapons.push(id); changed(world, n); return ok({ cost: w.cost });
+  },
+  stockBuy(world, n, { sym, qty }) { if (!own(STOCKS, sym)) return err('Bilinmeyen hisse'); if (!posInt(qty, 100000)) return err(BAD_AMOUNT); return money(world, n, stockBuy(world, n, sym, qty)); },
+  stockSell(world, n, { sym, qty }) { if (!own(STOCKS, sym)) return err('Bilinmeyen hisse'); if (!posInt(qty, 100000)) return err(BAD_AMOUNT); return money(world, n, stockSell(world, n, sym, qty)); },
+  bondBuy(world, n, { kind, amount }) { if (!own(BONDS, kind)) return err('Bilinmeyen tahvil'); if (!posInt(amount, MAX_AMOUNT)) return err(BAD_AMOUNT); return money(world, n, bondBuy(world, n, kind, amount)); },
+  gift(world, n, { to, amount }) {
+    const o = Number.isSafeInteger(to) ? world.nations.get(to) : null; if (!o) return err('Böyle bir devlet yok'); if (o === n) return err('Kendine hediye gönderemezsin');
+    if (!posInt(amount, MAX_AMOUNT)) return err(BAD_AMOUNT); if (relStatus(world, n.id, o.id) === 'war') return err('Savaştığın devlete hediye gönderilemez');
+    if (!spend(n, amount)) return NO_MONEY(amount); addMoney(world, o, amount);
+    if (o.isAI) { const mood = o.brain?.mood; if (mood) mood[n.id] = Math.min(1, (mood[n.id] || 0) + amount / (2500 * hqLevel(o))); }
+    if (amount >= 500 && !(n.giftRepAt > world.time)) { n.giftRepAt = world.time + 300; repChange(world, n, 1); }
+    banner(world, o, 'Hediye geldi', `${n.name} sana ${amount} $ gönderdi.`, 'money'); changed(world, n); return ok({ amount });
+  },
+  spy(world, n, { to }) {
+    const o = Number.isSafeInteger(to) ? world.nations.get(to) : null; if (!o) return err('Böyle bir devlet yok'); if (o === n) return err('Kendini gözetleyemezsin');
+    if (!activeBuilding(world, n, 'satellite')) return err('Çalışan bir Uydu Merkezi gerekli');
+    if (n.intel[o.id] > world.time) return ok(intelOf(world, n, o)); // açık istihbarat ücretsiz tazelenir
+    if (!spend(n, SPY_COST)) return NO_MONEY(SPY_COST);
+    if (Math.random() < (activeBuilding(world, o, 'radar') ? 0.35 : 0.15)) {
+      changed(world, n); banner(world, o, 'Casus uydu saptandı', `${n.name} üssünü uydudan gözetlemeye çalıştı.`, 'bad'); return err('Uydu geçişi başarısız: hedef gözlemi engelledi');
+    }
+    n.intel[o.id] = world.time + SPY_DURATION; changed(world, n); return ok(intelOf(world, n, o));
+  },
+  setProfile(world, n, { name, color, emblem }) {
+    let nm = n.name; if (name !== undefined) { nm = cleanNationName(name); if (!nm) return err('Devlet adı 3-24 karakter olmalı; harf, rakam ve boşluk kullan'); if (nationNameTaken(world, nm, n.id)) return err('Bu devlet adı kullanılıyor'); }
+    if (color !== undefined && !NATION_COLORS.includes(color)) return err('Geçersiz renk'); if (emblem !== undefined && !(Number.isInteger(emblem) && emblem >= 0 && emblem < 12)) return err('Geçersiz amblem');
+    n.name = nm; if (color !== undefined) n.color = color; if (emblem !== undefined) n.emblem = emblem; changed(world, n); return ok();
+  },
+};
+const money = (world, n, r) => { if (r.ok) { world.dirty.add(n.id); world.out.me(n); } return r; };
+export function stockCap(world, n, type) { let m = 0; for (const b of n.buildings) if (b.type === UNITS[type].from && isActive(world, b)) m += buildingLevelMul(b.level); return Math.round(STOCK_CAP[type] * Math.max(1, m)); }
+const intelOf = (world, n, o) => { const b = {}; for (const x of o.buildings) b[x.type] = (b[x.type] || 0) + 1; return { id: o.id, name: o.name, until: n.intel[o.id], money: Math.round(o.money), income: o.income, units: { ...o.units }, buildings: b, research: { ...o.research }, power: nationPower(o), hqLevel: hqLevel(o) }; };
+
+/** Sim'e gidecek değişkenlerin biçimini denetler. */
+function cleanSimArgs(world, n, a, g, session) {
+  if (a !== 'raid' && a !== 'recallRaid' && !session) return { err: 'Bu işlem yalnız oyuncular içindir' };
+  if (a === 'spawnVehicle') return own(UNITS, g.type) && UNITS[g.type].from && g.type !== 'rifleman' ? { args: { type: g.type } } : { err: 'Bilinmeyen araç' };
+  if (a === 'enter' || a === 'recallRaid') return Number.isSafeInteger(g.id) ? { args: { id: g.id } } : { err: 'Geçersiz hedef' };
+  if (a === 'deploy') return g.where === 'front' || g.where === 'home' ? { args: { where: g.where } } : { err: 'Geçersiz bölge' };
+  if (a !== 'raid') return { args: {} };
+  if (!Number.isSafeInteger(g.to) || !world.nations.has(g.to) || g.to === n.id) return { err: 'Böyle bir devlet yok' };
+  if (!g.units || typeof g.units !== 'object' || Array.isArray(g.units)) return { err: 'Birlik seçilmedi' };
+  const units = {}; for (const t of Object.keys(g.units).slice(0, 20)) {
+    const c = g.units[t]; if (c === 0) continue; if (!own(UNITS, t) || !UNITS[t].from) return { err: 'Bilinmeyen birlik' };
+    if (!posInt(c, 1000)) return { err: BAD_AMOUNT }; if ((n.units[t] || 0) < c) return { err: `Stokta yeterli ${UNITS[t].name} yok` }; units[t] = c;
+  }
+  return Object.keys(units).length ? { args: { to: g.to, units } } : { err: 'Birlik seçilmedi' };
+}
+
+/** Tek işlem kapısı. Hiçbir koşulda fırlatmaz. session: oyuncunun oturumu ya da AI için null */
+export function act(world, nation, a, args, session = null) {
+  const g = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+  try {
+    if (!nation || typeof a !== 'string') return err('Geçersiz işlem');
+    if (DIPLO_OPS.has(a)) return diploAct(world, nation, a, g.to ?? g.from);
+    if (SIM_ACTS.has(a)) {
+      if (!world.simApi) return err('Harekât sistemi hazır değil'); const c = cleanSimArgs(world, nation, a, g, session); if (c.err) return err(c.err);
+      return world.simApi.simAct(world, nation, a, c.args, session) || err('İşlem yapılamadı');
+    }
+    return Object.hasOwn(ACTS, a) ? ACTS[a](world, nation, g) : err('Bilinmeyen işlem');
+  } catch (e) { console.error('[işlem]', a, e); return err('İşlem yapılamadı'); }
+}
+
+// ---------- Yıkım ve yenilgi ----------
+export function buildingDestroyed(world, n, b, attackerId) {
+  const by = attackerId === n.id ? null : world.nations.get(attackerId) || null;
+  if (b.type !== 'hq') {
+    const i = n.buildings.indexOf(b); if (i < 0) return; n.buildings.splice(i, 1); addScore(world, by, 20 + BUILDINGS[b.type].cost / 50); changed(world, n);
+    banner(world, n, `${BUILDINGS[b.type].name} yıkıldı`, by ? `${by.name} binanı yok etti.` : 'Binan yok edildi.', 'bad'); return;
+  }
+  const loot = by ? Math.floor(n.money * LOOT_RATIO) : 0; n.money -= loot; b.hp = Math.round(b.maxHp / 2); n.shieldUntil = world.time + DEFEAT_SHIELD; n.stats.losses++;
+  if (by) { by.stats.wins++; addMoney(world, by, loot); addScore(world, by, 400 + 200 * b.level); }
+  for (const id of withStatus(world, n.id, 'war')) { const o = world.nations.get(id); if (o) makePeace(world, o, n, null); }
+  world.out.news(by ? `${by.name}, ${n.name} karargâhını düşürdü ve ${loot} $ ganimet aldı!` : `${n.name} karargâhı yıkıldı!`, 'defeat', by ? [by.id, n.id] : [n.id]);
+  banner(world, n, 'Yenilgi', `Karargâhın düştü${by ? `, ${by.name} hazinenden ${loot} $ aldı` : ''}. ${DEFEAT_SHIELD / 60} dakika koruma altındasın; toparlan!`, 'defeat');
+  banner(world, by, 'Zafer!', `${n.name} karargâhını düşürdün. Ganimet: ${loot} $`, 'good'); changed(world, n);
+}
+
+// ---------- Zaman ----------
+/** Sahibi yokken biriken gelir. Girişte bir kez çağrılır, eklenen tutarı döndürür. */
+export function settleOffline(world, n) {
+  economy(world, n); const away = Math.max(0, Math.min(OFFLINE_MAX, world.time - (n.lastOnline || world.time))); n.lastOnline = world.time; world.dirty.add(n.id);
+  const gain = Math.floor(n.income / 60 * away * OFFLINE_RATIO); if (gain > 0) addMoney(world, n, gain); return { gain, away };
+}
+const WEATHERS = [['clear', 5], ['cloudy', 4], ['rain', 2], ['storm', 1]];
+function stepWeather(world) {
+  const w = world.weather; if (world.time < (w.until || 0)) return;
+  let r = Math.random() * 12, type = 'clear'; for (const [t, p] of WEATHERS) { if (r < p) { type = t; break; } r -= p; }
+  const a = Math.random() * Math.PI * 2, s = { clear: 3, cloudy: 5, rain: 8, storm: 14 }[type] * (0.7 + Math.random() * 0.6);
+  world.weather = { type, wind: [Math.round(Math.cos(a) * s * 10) / 10, Math.round(Math.sin(a) * s * 10) / 10], until: world.time + 240 + Math.random() * 360 };
+  world.out.all({ t: 'weather', weather: world.weather });
+}
+const STEP = 0.5;
+export function stepRules(world, dt) {
+  world.startedAt ||= world.time; stepMarket(world, dt); world.rulesAcc = (world.rulesAcc || 0) + dt; if (world.rulesAcc < STEP) return;
+  const el = world.rulesAcc; world.rulesAcc = 0; stepWeather(world); stepDiplomacy(world);
+  for (const n of world.nations.values()) {
+    if (n.fillQueue.length && n.fillQueue[0].at <= world.time) {
+      let k = 0; while (n.fillQueue.length && n.fillQueue[0].at <= world.time) { n.cells[n.fillQueue.shift().idx] = 1; k++; }
+      addScore(world, n, k * 3); world.out.nation(n); if (!n.fillQueue.length) banner(world, n, 'Doldurma tamamlandı', 'Yeni arazin inşaata hazır.', 'info');
+    }
+    if (economy(world, n)) { world.dirty.add(n.id); world.out.me(n); }
+    const paid = payBonds(world, n); if (paid) { world.dirty.add(n.id); world.out.me(n); banner(world, n, 'Tahvil vadesi doldu', `Hesabına ${paid} $ yatırıldı.`, 'money'); }
+    if (!isOnline(world, n)) continue; // çevrimdışı gelir girişte hesaplanır
+    if (!n.isAI) n.lastOnline = world.time;
+    const gain = n.income / 60 * el; if (n.isAI && n.money + gain > aiMoneyCap(n)) continue;
+    n.money += gain; world.dirty.add(n.id); if (!n.isAI) world.out.me(n);
+  }
+}
+export { hqOf };

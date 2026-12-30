@@ -1,0 +1,43 @@
+# Ada Komutanı
+
+Tarayıcıda oynanan, hesaplı, çok oyunculu 3D askeri üs geliştirme oyunu.
+
+## Başlatma
+`baslat.bat` dosyasına çift tıkla (ya da `npm start`). İlk açılışta oyun derlenir, sonra adresler yazılır:
+- Bu bilgisayar: `http://localhost:3000`
+- Aynı Wi-Fi'dekiler: pencerede yazan `http://192.168...:3000`
+
+Windows Güvenlik Duvarı sorarsa **Node.js** için izin ver. Ağın "Ortak" (Public) görünüyorsa "Ortak ağlar" kutusunu da işaretle.
+Gereken: Node.js 24+, Chrome ya da Edge.
+
+## Nasıl oynanır
+Cephe Adası'nda düşman yen → petrol kuyusu ve fabrika kur → denizi doldurup adanı büyüt → karargâhı yükselt:
+seviye 1 kara, 2 deniz ve hava savunma, 3 helikopter, savaş uçağı ve muhrip, 4 taarruz uçağı ve casus uydu.
+
+| Tuş | İş | Tuş | İş |
+|---|---|---|---|
+| Tab | Tablet | F | Araca bin / in |
+| W A S D | Hareket / gaz | R | Şarjör |
+| Shift | Koş / art yakıcı | X | Flare |
+| Boşluk, Ctrl | Zıpla-yüksel, çömel-alçal | G | İniş takımı |
+| Sağ tık | Nişan | V | Kokpit görünümü |
+| 1-4 | Silah seç | B, M | İnşaat, harita |
+
+Uçak: W ile gaz, Shift ile art yakıcı, yaklaşık 220 km/sa'i geçince fareyi yukarı çek.
+Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
+
+## Kayıtlar
+Hesaplar ve devletler `data/ada.db` içindedir. Yedek almak için sunucuyu kapatıp `data` klasörünü kopyala. **Bu klasörü silersen hesaplar gider.**
+
+## Geliştirme
+`npm test` testler · `npm run dev` + `npm run server` geliştirme · sayılar ve denge `shared/config.js` · modeller `tools/blender/` · mimari `docs/CONTRACT.md`
+
+## Zayıf bilgisayarda oynamak
+Oyun ilk açılışta bilgisayarı kısaca ölçer ve grafik kalitesini kendisi seçer. Elle değiştirmek için: **Tablet > Ayarlar > Görüntü > Grafik kalitesi > Patates**. Patatese geçerken ya da çıkarken oyun sayfayı yenilemek için onay ister.
+
+- Hâlâ yavaşsa **Çözünürlük ölçeği** ile **Görüş mesafesi** ayarlarını düşür, **FPS sınırı**nı 30 yap.
+- Tarayıcıda donanım hızlandırma açık olsun; kapalıysa oyunu işlemci çizer.
+- En zayıf bilgisayar sunucuyu çalıştırmasın: sunucuyu güçlü olan açsın, diğeri tarayıcıdan bağlansın.
+- **Performans göstergesi** ayarı kare hızını ekranda gösterir.
+
+Geliştirici ölçümü: `node tools/perf.js --gpu low --q potato` (`--gpu soft`: ekran kartı yokmuş gibi, `--cpu 6`: işlemciyi 6 kat yavaşlatır).

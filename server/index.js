@@ -1,0 +1,105 @@
+// Ada Komutanı sunucusu: HTTP + WebSocket + 20 Hz oyun döngüsü.
+import { createServer } from 'node:http';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
+import { gzipSync } from 'node:zlib';
+import { dirname, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { TICK_RATE, SNAP_RATE } from '../shared/config.js';
+import { createWorld } from './world.js';
+import { openDb } from './db.js';
+import { createAuth } from './auth.js';
+import { createNetServer } from './net.js';
+import { stepRules, ensureAICount, STOCK_CAP } from './rules.js';
+import { initMarket } from './market.js';
+import { stepNationAI } from './ai/nationAI.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), STEP = 1 / TICK_RATE, SAVE_EVERY = 5;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.map': 'application/json', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8' };
+const ZIP = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg']);
+
+function createStatic(root) {
+  const zipped = new Map();
+  const end = (res, code, text) => { res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' }); res.end(text); };
+  return (req, res, path) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'Yöntem desteklenmiyor.');
+    let p; try { p = decodeURIComponent(path); } catch { return end(res, 400, 'Geçersiz adres.'); }
+    if (p.includes('\0') || p.includes('\\') || p.includes(':')) return end(res, 400, 'Geçersiz adres.');
+    const file = resolve(root, '.' + (p.endsWith('/') ? p + 'index.html' : p)); if (!file.startsWith(root + sep)) return end(res, 403, 'Erişim yok.');
+    let st; try { st = statSync(file); } catch { st = null; }
+    if (!st?.isFile()) return p === '/' ? end(res, 503, 'Oyun arayüzü henüz derlenmemiş. Önce "npm run build" çalıştır.') : end(res, 404, 'Bulunamadı.');
+    const ext = extname(file).toLowerCase(), etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    const h = { 'content-type': MIME[ext] || 'application/octet-stream', etag, 'x-content-type-options': 'nosniff', 'cache-control': /^\/assets\/.*-[\w-]{8,}\.\w+$/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache' };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, h); return res.end(); }
+    if (ZIP.has(ext) && st.size > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+      let z = zipped.get(file); if (z?.etag !== etag) zipped.set(file, z = { etag, data: gzipSync(readFileSync(file)) });
+      res.writeHead(200, { ...h, 'content-encoding': 'gzip', vary: 'accept-encoding', 'content-length': z.data.length }); return res.end(req.method === 'HEAD' ? undefined : z.data);
+    }
+    res.writeHead(200, { ...h, 'content-length': st.size }); if (req.method === 'HEAD') return res.end();
+    const s = createReadStream(file); s.on('error', () => res.destroy()); res.on('close', () => s.destroy()); s.pipe(res);
+  };
+}
+export const lanAddresses = () => Object.values(networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
+
+/** Baskında ya da sürülmekte olan birlikler; ani çökmede kaybolmasınlar diye düzenli kayda stoktaymış gibi yazılır. */
+function unitsAfield(world) {
+  const S = world.simState, m = new Map(); if (!S) return m; const add = (id, t, k) => { if (!(k > 0)) return; let o = m.get(id); if (!o) m.set(id, o = {}); o[t] = (o[t] || 0) + k; };
+  for (const r of S.raids || []) for (const t in r.units) add(r.from, t, r.units[t]);
+  for (const u of S.units || []) if (Object.hasOwn(STOCK_CAP, u.type) && u.owner && !u.removed && !u.lost && u.role !== 'raid' && u.role !== 'garrison' && (u.driver || u.role === 'parked')) add(u.owner, u.type, 1); return m;
+}
+
+/** sim: test için sahte benzetim verilebilir; verilmezse gerçek server/sim/sim.js kullanılır. */
+export async function startServer({ port = 3000, dataDir = join(ROOT, 'data'), quiet = false, sim = null, distDir = join(ROOT, 'client', 'dist'), limits, host = '0.0.0.0' } = {}) {
+  sim ||= await import('./sim/sim.js');
+  const world = createWorld(), db = openDb(dataDir); let net, timer = 0, closing = null; const http = createServer();
+  try {
+    db.load(world); world.simApi = sim; world.startedAt = world.time;
+    const auth = createAuth({ world, db, limits, onLogout: (th) => net.dropToken(th) }); net = createNetServer({ world, sim, auth }); initMarket(world); ensureAICount(world); db.save(world);
+    const files = createStatic(resolve(distDir));
+    http.on('request', (req, res) => {
+      const path = (req.url || '/').split('?')[0]; if (path.startsWith('/api/')) return void auth.handle(req, res, path);
+      try { files(req, res, path); } catch (e) { console.error('[dosya]', e); if (!res.headersSent) res.writeHead(500); res.end(); }
+    });
+    http.requestTimeout = 30000; http.headersTimeout = 15000;
+    const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 16 * 1024 }); wss.on('connection', net.onConnection);
+    http.on('upgrade', (req, sock, head) => { sock.on('error', () => {}); if ((req.url || '').split('?')[0] !== '/ws' || closing) return sock.destroy(); wss.handleUpgrade(req, sock, head, (ws) => wss.emit('connection', ws)); });
+    await new Promise((ok, no) => { http.once('error', no); http.listen(port, host, () => { http.off('error', no); http.on('error', (e) => console.error('[http]', e)); ok(); }); });
+
+    // ---------- Döngü: dünya saati duvar saatini 1/20 sn adımlarla izler ----------
+    const base = Date.now() / 1000 - performance.now() / 1000; let snap = 0, saveAt = world.time + SAVE_EVERY, beatAt = 0; const seen = new Map();
+    const run = (name, f) => { try { f(world, STEP); } catch (e) { const k = name + e.message, c = (seen.get(k) || 0) + 1; seen.set(k, c); if (c <= 3 || c % 1000 === 0) console.error(`[${name}] (${c})`, e); } };
+    world.time = base + performance.now() / 1000; world.perf = { ms: 0, max: 0, skipped: 0 };
+    const loop = () => {
+      const target = base + performance.now() / 1000; let k = 0;
+      while (world.time + STEP <= target && k++ < 5) {
+        const t0 = performance.now(); world.time += STEP; world.tick++;
+        run('sim', sim.stepSim); run('kurallar', stepRules); run('devlet AI', stepNationAI); run('ağ', net.flush);
+        if ((snap += SNAP_RATE / TICK_RATE) >= 1) { snap -= 1; if (target - world.time < STEP * 2) run('görüntü', net.snapshots); }
+        const ms = performance.now() - t0; world.perf.ms += (ms - world.perf.ms) * 0.02; world.perf.max = Math.max(world.perf.max * 0.999, ms);
+      }
+      if (target - world.time > 0.5) { world.perf.skipped += target - world.time; world.time = target; } // geri kalındıysa yetişmeye çalışma
+      if (world.time >= saveAt) { saveAt = world.time + SAVE_EVERY; try { db.save(world, false, unitsAfield(world)); } catch (e) { console.error('[kayıt] yazılamadı, yeniden denenecek', e); } }
+      if (world.time >= beatAt) { beatAt = world.time + 15; for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(() => {}); } }
+    };
+    timer = setInterval(loop, 10);
+
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'], onSignal = () => { console.log('\nSunucu kapanıyor, dünya kaydediliyor...'); close().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); }); };
+    const close = () => closing ||= (async () => {
+      clearInterval(timer); for (const s of signals) process.off(s, onSignal); net.closeAll(); for (const ws of wss.clients) ws.terminate();
+      try { sim.shutdownSim?.(world); } catch (e) { console.error('[sim kapanış]', e); } // sahadaki birlikler stoğa döner
+      try { db.save(world, true); } finally { await new Promise((r) => { http.close(r); http.closeAllConnections(); }); db.close(); }
+    })();
+    if (!quiet) {
+      for (const s of signals) process.on(s, onSignal); const p = http.address().port;
+      console.log(`\nADA KOMUTANI çalışıyor (${world.nations.size} devlet, ${db.accountCount()} hesap)\n  Bu bilgisayar : http://localhost:${p}`);
+      for (const a of lanAddresses()) console.log(`  Aynı Wi-Fi    : http://${a}:${p}`); console.log('  Kapatmak için Ctrl+C. İlerleme otomatik kaydedilir.\n');
+    }
+    return { port: http.address().port, close, world, db };
+  } catch (e) { clearInterval(timer); http.close(); db.close(); throw e; }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 3000;
+  startServer({ port }).catch((e) => { console.error(e.code === 'EADDRINUSE' ? `${port} numaralı kapı kullanımda. Açık olan sunucuyu kapat ya da PORT değişkeniyle başka kapı seç.` : e); process.exit(1); });
+}

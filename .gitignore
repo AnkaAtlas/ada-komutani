@@ -1,0 +1,11 @@
+node_modules/
+client/dist/
+# oyuncu hesapları ve ilerleme: asla paylaşılmaz
+data/
+*.db
+*.db-*
+.env*
+*.log
+__pycache__/
+*.blend1
+.claude/
