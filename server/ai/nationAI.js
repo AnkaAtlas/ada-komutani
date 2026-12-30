@@ -99,7 +99,7 @@ const WANT = [
   ['airbase', 1, 3], ['sam', 1, 3], ['industry', 3, 3], ['helipad', 1, 3], ['flak', 2, 3], ['coastgun', 2, 3], ['oil', 6, 3],
   ['satellite', 1, 4], ['industry', 5, 4], ['sam', 3, 4], ['flak', 4, 4], ['bunker', 4, 4], ['industry', 6, 5], ['oil', 10, 5], ['sam', 4, 5],
 ];
-function nextGoal(world, n, st) {
+export function nextGoal(world, n, st) {
   const p = P(n), lv = hqLevel(n), have = {}; let prod = 0, use = 0;
   for (const b of n.buildings) { have[b.type] = (have[b.type] || 0) + 1; const w = BUILDINGS[b.type].power; if (w > 0) prod += w * (1 + 0.6 * (b.level - 1)); else use -= w; }
   let best = null, bs = Infinity, left = 0;

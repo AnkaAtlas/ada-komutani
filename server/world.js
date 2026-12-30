@@ -60,14 +60,17 @@ export const nationAt = (world, x, z) => { const s = slotAt(x, z); const n = s <
 export const isOnline = (world, n0) => { const nation = rootOf(world, n0); return nation.isAI || (nation.accountId != null && world.sessions.has(nation.accountId)); };
 export const isShielded = (world, nation) => nation.shieldUntil > world.time || (!!nation.owner && rootOf(world, nation).shieldUntil > world.time) || !isOnline(world, nation);
 
-/** Hasar izni. Binalar yalnız etkin savaşta ve kalkansızken; birlikler cephede müttefik olmayan herkese, dışarıda düşman/savaşa açık. */
+/** Hasar izni. Binalar yalnız etkin savaşta ve kalkansızken; birlikler cephede müttefik olmayan herkese, dışarıda düşman/savaşa ve müttefikin adasında onun düşmanına açık. */
 export function canDamage(world, from, to, x, z, isBuilding = false) {
   if (from === to) return false;
   const st = relStatus(world, from, to); if (st === 'self') return false;
   if (isBuilding) { const n = world.nations.get(to); return atWar(world, from, to) && !!n && !isShielded(world, n); }
   if (inFrontZone(x, z)) return st !== 'ally';
-  return st === 'enemy' || atWar(world, from, to);
+  if (st === 'enemy' || atWar(world, from, to)) return true; if (st !== 'peace') return false;
+  // Müttefikin adasında onun düşmanına karşı çatışılabilir (iki yönlü); binalar bunun dışında
+  const h = nationAt(world, x, z); return !!h && ((relStatus(world, from, h.id) === 'ally' && foeOf(world, to, h.id)) || (relStatus(world, to, h.id) === 'ally' && foeOf(world, from, h.id)));
 }
+const foeOf = (world, a, b) => relStatus(world, a, b) === 'enemy' || atWar(world, a, b);
 export const isActive = (world, b) => b.doneAt <= world.time && b.hp > 0;
 export const activeBuilding = (world, nation, type) => nation.buildings.find((b) => b.type === type && isActive(world, b));
 export const buildingMaxHp = (type, level) => Math.round(BUILDINGS[type].hp * buildingLevelMul(level));

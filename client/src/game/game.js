@@ -13,6 +13,7 @@ import { createPlayer } from './player.js';
 import { createWeapons, SHOT_SOUND } from './weapons.js';
 import { createBuild } from './build.js';
 import { createWatch } from './watch.js';
+import { createHands } from './hands.js';
 
 const COL = { self: '#f2d58b', ally: '#46b5e8', enemy: '#f08a24', war: '#ef4136', peace: '#a9bdc0' };
 const MODE = { soldier: 'foot', land: 'land', sea: 'sea', plane: 'plane', heli: 'heli' };
@@ -25,6 +26,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
   const wp = createWeapons({ engine, net, store, audio, world, views, cam, player, input });
   const build = createBuild({ engine, net, store, ui, audio, input, cam });
   const watch = createWatch({ net, store, settings, ui, views, cam, input, audio, player });
+  const hands = createHands({ engine, store }); wp.fpMuzzle = (o) => hands.muzzle(o);
   let correct = null, wantId = 0, deadAt = 0, deadPos = { x: 0, y: 5, z: 60 }, running = true, stopped = false, warnT = 0, mkT = 0, useBusy = false, tabletWas = false, clock = 0, lastLock = null, gunHeld = false, slow = 0;
 
   const hud = {
@@ -72,7 +74,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
     audio.unlock?.(); if (stopped || hud.mode === 'none') return; if (ui.isTabletOpen()) { if (a === 'tablet' || code === 'Escape') ui.toggleTablet(); return; } if (watch.key(a, code)) return; if (build.key(a, code)) return;
     if (a === 'tablet') { input.release(); return ui.toggleTablet(); } if (a === 'map') { input.release(); return ui.toggleTablet('map'); } if (a === 'build') { input.release(); return ui.toggleTablet('build'); } if (a === 'chat') { input.release(); return ui.openChat(); }
     if (!player.s) return; const n = /^Digit([1-9])$/.exec(code); if (n) return wp.select(+n[1] - 1);
-    if (a === 'use') use(); else if (a === 'reload') wp.reload(); else if (a === 'flare') wp.flare(); else if (a === 'gear' && player.cls === 'plane') { if (!player.s.ground) player.gearDown = !player.gearDown; } else if (a === 'lock') wp.cycle = 1; else if (a === 'view' && player.cls !== 'soldier') { player.cockpit = !player.cockpit; cam.first = true; } void e;
+    if (a === 'use') use(); else if (a === 'reload') wp.reload(); else if (a === 'flare') wp.flare(); else if (a === 'gear' && player.cls === 'plane') { if (!player.s.ground) player.gearDown = !player.gearDown; } else if (a === 'mark') markAim(); else if (a === 'lock') wp.cycle = 1; else if (a === 'view' && player.cls === 'soldier') { settings.set('firstPerson', !settings.v.firstPerson); if (settings.v.showHints) ui.notify(settings.v.firstPerson ? 'Birinci şahıs görüş' : 'Omuz üstü görüş', 'info'); } else if (a === 'view') { player.cockpit = !player.cockpit; cam.first = true; } void e;
   };
   cb.mouse = (b, down, e) => { audio.unlock?.(); if (watch.mouse(b, down)) return; if (build.mouse(b, down, e)) return; if (b === 1 && down) wp.cycle = 1; };
   cb.wheel = (d) => { if (watch.wheel(d)) return; if (build.wheel(d)) return; if (player.cls) wp.next(d); };
@@ -87,8 +89,15 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
       else { const st = store.mine(), sp = Math.hypot(player.s.vx, player.s.vy, player.s.vz); void st; void sp; const r = await net.act('exit', {}); if (!r.ok) ui.notify(r.err, 'bad'); }
     } finally { useBusy = false; }
   }
-  /** Kendi üretim binasının yanında mı */
-  function factory() { const s = player.s, n = store.islands().find((q) => inTerritory(q, s.x, s.z)); if (!n?.buildings) return null; for (const b of n.buildings) { if (!['warfactory', 'port', 'helipad', 'airbase'].includes(b.type) || b.doneAt > net.time() || b.hp <= 0) continue; const p = buildingPose(n, b), R = b.type === 'airbase' ? 125 : 32; if (Math.hypot(p.x - s.x, p.z - s.z) < R) return b; } return null; }
+  /** N: bakılan yeri işaretler; işaretli yere bakılıyorsa kaldırır */
+  async function markAim() {
+    const c = engine.camera.position, H = world.ray(c, cam.fwd, 8000, true, {}); if (!H.kind) return ui.notify('İşaret koymak için karaya, denize ya da binaya bak', 'info'); // nişan ışını silah menziliyle sınırlı, bu değil
+    const p = v1.copy(c).addScaledVector(cam.fwd, H.t).clone(), old = store.markNear(p.x, p.z, Math.max(12, H.t * 0.05));
+    if (old) { store.dropMark(old); audio.ui?.('click'); return ui.notify(`${old.name} kaldırıldı`, 'info'); }
+    const r = await store.addMark(p.x, p.z); if (!r.ok) return ui.notify(r.err, 'bad'); audio.ui?.('ok'); ui.notify(r.seen ? `${r.m.name} kondu, ${r.seen} müttefikin de görüyor` : `${r.m.name} kondu`, 'info');
+  }
+  /** Kendi ya da müttefikinin üretim binasının yanında mı */
+  function factory() { const s = player.s, n = [...store.nations.values()].find((q) => ['self', 'ally'].includes(store.relTo(q.id).status) && inTerritory(q, s.x, s.z)); if (!n?.buildings) return null; for (const b of n.buildings) { if (!['warfactory', 'port', 'helipad', 'airbase'].includes(b.type) || b.doneAt > net.time() || b.hp <= 0) continue; const p = buildingPose(n, b), R = b.type === 'airbase' ? 125 : 32; if (Math.hypot(p.x - s.x, p.z - s.z) < R) return b; } return null; }
 
   // ---------- HUD ----------
   const W = () => canvas.clientWidth || innerWidth, H = () => canvas.clientHeight || innerHeight;
@@ -109,6 +118,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
     }
     if (me) { const q = hqOf(me), p = q && buildingPose(me, q), d = p ? Math.hypot(p.x - c.x, p.z - c.z) : 0; if (p && d > 90) k = mark(k, p.x, 20, p.z, 'home', 'Üssün', d, COL.self); }
     for (const n of store.islands()) if (n !== me) { const d = Math.hypot(n.x - c.x, n.z - c.z); if (d > 300 && d < 8000) k = mark(k, n.x, 20, n.z, 'home', n.name, d, COL.self); }
+    const cm = hud.marks ||= []; cm.length = 0; for (const m of store.liveMarks()) { const d = Math.hypot(m.x - c.x, m.z - c.z); cm.push({ yaw: Math.atan2(-(m.x - c.x), -(m.z - c.z)), color: m.color }); k = mark(k, m.x, Math.max(world.heightAt(m.x, m.z), 0) + 2.5, m.z, 'mark', m.name, d, m.color); }
     const df = Math.hypot(c.x, c.z); if (df > FRONT_RADIUS + 60) k = mark(k, 0, 30, 0, 'front', 'Cephe', df, '#ff9a4d');
     // savaştaki devletlerin karargâhı
     for (const n of store.nations.values()) { if (n.id === store.nationId || !n.buildings) continue; const r = store.relTo(n.id); if (r.status !== 'war') continue; const q = hqOf(n); if (!q) continue; const p = buildingPose(n, q), d = Math.hypot(p.x - c.x, p.z - c.z); if (d < 6000) k = mark(k, p.x, 20, p.z, 'objective', n.name, d, COL.war, q.hp / q.maxHp); }
@@ -154,25 +164,25 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
       // büyük adımları bölmek fizikte yapılır; burada yalnız girdi
       player.update(dt, { zoom: z, idle }); const v = views.ownView(); const firing = T() < wp.firingUntil; if (v && !watch.on?.ride) { v.aiming = player.aiming || T() - wp.lastShot < 1.2 ? 1 : player.s.run ? 0 : 0.6; player.apply(v, wp.tur, firing); } views.move(dt);
       const vw = v || Object.assign(proxy, player.pose, { type: player.type, cls: player.cls, def: player.def, obj: null, vx: player.s.vx, vy: player.s.vy, vz: player.s.vz, yaw: cam.yaw }); vw.fx = -Math.sin(vw.yaw); vw.fz = -Math.cos(vw.yaw); const sk = clamp(Math.hypot(player.s.vx, player.s.vy, player.s.vz) / player.def.speed, 0, 1.2);
-      if (watch.on) watch.update(dt); else if (build.mode) build.update(dt); else { build.update(dt); if (v?.obj) { v.obj.position.set(v.x, v.y, v.z); if (!foot) v.obj.quaternion.set(v.qx, v.qy, v.qz, v.qw); } if (foot) cam.foot(vw, dt, { aim: player.aiming, zoom: z, scope, crouch: player.s.crouch > 0.5, swim: player.s.swim }); else if (player.cls === 'plane') cam.plane(vw, dt, { cockpit: player.cockpit, assist: settings.v.flightMode !== 'direct', speedK: sk, zoom: z }); else cam.orbit(vw, dt, { cockpit: player.cockpit, zoom: z, speedK: sk * 0.6 }); }
+      if (watch.on) watch.update(dt); else if (build.mode) build.update(dt); else { build.update(dt); if (v?.obj) { v.obj.position.set(v.x, v.y, v.z); if (!foot) v.obj.quaternion.set(v.qx, v.qy, v.qz, v.qw); } if (foot) cam.foot(vw, dt, { first: settings.v.firstPerson && !player.s.chute, aim: player.aiming, zoom: z, scope, crouch: player.s.crouch > 0.5, swim: player.s.swim }); else if (player.cls === 'plane') cam.plane(vw, dt, { cockpit: player.cockpit, assist: settings.v.flightMode !== 'direct', speedK: sk, zoom: z }); else cam.orbit(vw, dt, { cockpit: player.cockpit, zoom: z, speedK: sk * 0.6 }); }
       engine.camera.updateMatrixWorld(); if (!watch.on) wp.update(dt, vw, !idle); player.send(wp.tur, firing); if (v) { v.ay = foot ? cam.yaw : wp.tur.ay; v.ap = foot ? cam.pitch : wp.tur.ap; }
     } else { watch.stop(false); views.move(dt); build.update(dt); if (deadAt) cam.death(deadPos, dt, T() - deadAt); else idleCam(dt); engine.camera.updateMatrixWorld(); }
-    views.render(dt, cam); const c = engine.camera.position; audio.setListener?.([c.x, c.y, c.z], Math.atan2(-cam.fwd.x, -cam.fwd.z)); fillHud(dt); input.flush();
+    views.render(dt, cam); hands.update(dt, { on: cam.fp && !!player.s && foot1(), weapon: wp.id, aim: player.aiming, reload: wp.reloadProgress(), speed: player.s ? Math.hypot(player.s.vx, player.s.vz) : 0, bob: cam.bobT || 0, amp: cam.bobA || 0, kick: cam.kick, swim: !!player.s?.swim }); const c = engine.camera.position; audio.setListener?.([c.x, c.y, c.z], Math.atan2(-cam.fwd.x, -cam.fwd.z)); fillHud(dt); input.flush();
   }
-  const proxy = {};
+  const proxy = {}, foot1 = () => player.cls === 'soldier' && !watch.on && !build.mode;
   /** Giriş ekranı arkasında cephe çevresinde ağır tur */
   function idleCam() { const a = clock * 0.03, r = 430, c = engine.camera; c.position.set(Math.cos(a) * r, 75 + 12 * Math.sin(clock * 0.1), Math.sin(a) * r); c.lookAt(0, 12, 0); cam.fwd.set(0, 0, -1).applyQuaternion(c.quaternion); }
   void hash2; void inFrontZone; void wrapPi; void gunHeld; void slow;
 
   const game = {
     update, hud,
-    stop() { stopped = true; watch.stop(false); input.release(); input.unlock(); build.cancel(); player.end(); wantId = 0; views.clear(); views.setOwn(0); hud.mode = 'none'; },
+    stop() { stopped = true; watch.stop(false); input.release(); input.unlock(); build.cancel(); player.end(); wantId = 0; views.clear(); views.setOwn(0); hands.hide(); hud.mode = 'none'; },
     dispose() { running = false; for (const f of off) f(); views.stop(); input.stop(); },
     startBuild: (t) => { watch.stop(); build.startBuild(t); }, startMove: (bid) => { watch.stop(); build.startMove(bid); }, startFill: () => { watch.stop(); build.startFill(); },
     /** what: {raid:id} | {front:true} */ watch: (what) => { build.cancel(); return watch.start(what); }, cancelMode: () => build.cancel(), selectBuilding: (bid) => build.highlight(bid),
     /** Sınama: pointer lock olmadan fare/kamera girdisi. free(true) ; look(dx,dy) piksel ; fire(bool) ; aim(bool) */
     debugInput: { free(on = true) { input.free = on; }, look(dx, dy) { input.dx += dx; input.dy += dy; }, fire(on) { input.left = !!on; }, aim(on) { input.right = !!on; } },
-    debug: { watch, player, cam, views, world, wp, input, build },
+    debug: { watch, hands, player, cam, views, world, wp, input, build },
   };
   return game;
 }

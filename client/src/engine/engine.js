@@ -58,7 +58,7 @@ export async function createEngine({ canvas, settings }) {
     setEnvironment(e) { if (sky) sky.set(e); else pendingEnv = e; },
     /** Geliştirme: saati sabitle (null: normal) */ forceHour(h) { if (sky) { sky.forceHour = h ?? undefined; } },
     applySettings() {
-      pipe.configure(); camera.fov = settings.v.fov; const vd = settings.v.viewDistance; camera.far = Math.max(TIER.potato ? 2500 : 4000, vd * 1.25); occ.far = InstanceSet.far = TIER.potato ? vd * 1.1 : 1e9; engine.resize();
+      pipe.configure(); camera.fov = settings.v.fov; const vd = settings.v.viewDistance; camera.far = Math.max(TIER.potato ? 2500 : 4000, vd * 1.25); occ.far = InstanceSet.far = vd * (TIER.potato ? 1.1 : 1.25); // ötesini sis tümüyle kapatır engine.resize();
       if (sky) { sky.configure(); const [r, s] = pipe.q.ocean; ocean.build(r, s, camera.far * 0.98); fx.configure(); }
     },
     resize() { pipe.configure(); const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); },
@@ -76,7 +76,7 @@ export async function createEngine({ canvas, settings }) {
       if (!sky) return; const t0 = performance.now(); const sh = fx.shake * (settings.v.reduceShake ? 0.25 : 1), q0 = _q.copy(camera.quaternion);
       if (sh > 0) { const a = clock * 38, k = sh * sh * 0.022 + sh * 0.006; _e.set((hashN(a) - 0.5) * k * 2, (hashN(a + 50) - 0.5) * k * 2, (hashN(a + 99) - 0.5) * k * 2.4); camera.quaternion.multiply(_q2.setFromEuler(_e)); }
       camera.updateMatrixWorld(); if (pipe.renderer.capabilities.reversedDepthBuffer && !camera._reversedDepth) { camera._reversedDepth = true; camera.updateProjectionMatrix(); }
-      scene.updateMatrixWorld(); units.sync(); terrain.update(camera.position, lodMul); occ.begin(camera); units.pickLods(lodMul);
+      scene.updateMatrixWorld(); units.sync(); terrain.update(camera.position, lodMul); occ.begin(camera); InstanceSet.planes = occ.frustum.planes; ocean.cull(camera); units.pickLods(lodMul);
       const gy = Math.max(0, heightAt(camera.position.x, camera.position.z)); sky.updateShadows(camera, gy); const S = sky.shadow; shInfo.x = S.c1.x; shInfo.z = S.c1.z; shInfo.r = S.on ? Math.min(S.r1, 900) : 0; const sArg = S.on ? shInfo : null; units.pose(sArg);
       blds.update(engine._dt || 0, engine._time || 0, camera.position, lodMul, sArg, fx); for (const f of frontSets) f.update(camera.position, lodMul, clock, sArg);
       terrain.applyVisibility(); units.hide(); occ.schedule(); fx.flush();
@@ -105,7 +105,7 @@ export async function createEngine({ canvas, settings }) {
   function buildFront(veg) {
     const byT = new Map(); for (const p of FRONT_PROPS) { let s = byT.get(p.type); if (!s) { const big = Math.max(...PROP_DIM[p.type]); s = new InstanceSet(scene, getModel('p_' + p.type), { dist: [18 + big * 5, 60 + big * 16, 250 + big * 200], name: 'dekor:' + p.type }); byT.set(p.type, s); frontSets.push(s); }
       s.add({ m: new THREE.Matrix4().makeRotationY(p.yaw).setPosition(p.x, p.y, p.z), x: p.x, y: p.y + p.h / 2, z: p.z, r: Math.hypot(p.w, p.h, p.d) / 2, node: terrain.frontNode(p.x, p.z, p.y + p.h + 0.5), b: null }); }
-    const palm = new InstanceSet(scene, veg.palm, { dist: [50, 160, 1000], name: 'palmiye', shadowLod: 1 }), bush = new InstanceSet(scene, veg.bush, { dist: [28, 85, 420], name: 'cali', shadowLod: 0 }); frontSets.push(palm, bush);
+    const palm = new InstanceSet(scene, veg.palm, { dist: [50, 160, 1000], name: 'palmiye', shadowLod: 1, pad: 8 }), bush = new InstanceSet(scene, veg.bush, { dist: [28, 85, 420], name: 'cali', shadowLod: 0 }); frontSets.push(palm, bush);
     for (let i = 0; i < 900; i++) { const a = hash2(i, 11) * 6.283, d = Math.sqrt(hash2(i, 12)) * 325, x = Math.cos(a) * d, z = Math.sin(a) * d, y = frontHeight(x, z); if (y < 2.4 || d < 62) continue; const beach = y < 4.4, isPalm = beach ? i % 3 === 0 : i % 11 === 0; if (!isPalm && (beach || (TIER.potato && i % 3))) continue; const sl = Math.abs(frontHeight(x + 1.5, z) - y) + Math.abs(frontHeight(x, z + 1.5) - y); if (sl > 1.3) continue; const gap = isPalm ? 2.2 : 1.2; if (FRONT_PROPS.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + gap)) continue;
       const s = 0.75 + hash2(i, 13) * 0.6, r = isPalm ? 6 : 1.5; (isPalm ? palm : bush).add({ m: new THREE.Matrix4().makeRotationY(a * 9).scale(new THREE.Vector3(s, s * (0.85 + hash2(i, 14) * 0.3), s)).setPosition(x, y - 0.12, z), x, y: y + r * 0.6, z, r, node: terrain.frontNode(x, z, y + (isPalm ? 10.5 * s : 2)), b: null }); }
   }
@@ -116,9 +116,9 @@ export async function createEngine({ canvas, settings }) {
     const sm = renderer.shadowMap, orig = sm.render; sm.render = (lights, sc, cam) => {
       if (sc !== scene || !sky.shadow.on || !lights.length) return orig.call(sm, lights, sc, cam); const c0 = renderer.info.render.calls, t0 = renderer.info.render.triangles;
       // Basamaklar ayrı çizilir: yakın harita yalnız yakındakileri, uzak harita tek parçalı L2 gövdeleri alır.
-      const S = sky.shadow, nl = S.r0 < 130 ? 1 : 2; nearSh.x = S.c0.x; nearSh.z = S.c0.z; nearSh.r = S.r0 * 1.42;
-      terrain.shadowVisibility(nearSh.x, nearSh.z, nearSh.r); units.shadowOn(nearSh, false); blds.shadowPass(true, nl); for (const f of frontSets) f.shadowPass(true, nl); one[0] = lights[0]; orig.call(sm, one, sc, cam);
-      if (lights[1].shadow.needsUpdate) { terrain.shadowVisibility(shInfo.x, shInfo.z, shInfo.r); units.shadowOn(shInfo, true); blds.shadowPass(true, 2); for (const f of frontSets) f.shadowPass(true, 2); one[0] = lights[1]; orig.call(sm, one, sc, cam); }
+      const S = sky.shadow, nl = S.r0 < 130 ? 1 : 2; nearSh.x = S.c0.x; nearSh.z = S.c0.z; nearSh.r = S.r0 * 1.42; const n0 = lights[0].shadow.needsUpdate, n1 = lights[1].shadow.needsUpdate; if (!n0 && !n1) return; // bu karede gölge tazelenmiyor: hazırlığı da atla
+      if (n0) { terrain.shadowVisibility(nearSh.x, nearSh.z, nearSh.r); units.shadowOn(nearSh, false); blds.shadowPass(true, nl); for (const f of frontSets) f.shadowPass(true, nl); one[0] = lights[0]; orig.call(sm, one, sc, cam); }
+      if (n1) { terrain.shadowVisibility(shInfo.x, shInfo.z, shInfo.r); units.shadowOn(shInfo, true); blds.shadowPass(true, 2); for (const f of frontSets) f.shadowPass(true, 2); one[0] = lights[1]; orig.call(sm, one, sc, cam); }
       blds.shadowPass(false); for (const f of frontSets) f.shadowPass(false); units.shadowOff(); terrain.applyVisibility(); shadowCalls = renderer.info.render.calls - c0; shadowTris = renderer.info.render.triangles - t0;
     };
   }

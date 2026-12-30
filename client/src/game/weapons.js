@@ -1,7 +1,7 @@
 // Silahlar: seçim, nişan, taret takibi, atış, şarjör, füze kilidi, bomba düşüş noktası, flare.
 import * as THREE from 'three';
 import { UNITS, WEAPONS, INFANTRY_WEAPONS, FLARES } from '../../../shared/config.js';
-import { inFrontZone, buildingPose } from '../../../shared/terrain.js';
+import { inFrontZone, inTerritory, slotAt, buildingPose } from '../../../shared/terrain.js';
 import { clamp, wrapPi, segBox } from '../../../shared/geom.js';
 import { solveAim, impactPoint } from '../../../shared/physics/ballistics.js';
 import { modelType } from './views.js';
@@ -39,7 +39,8 @@ export function createWeapons({ engine, net, store, audio, world, views, cam, pl
   W.flare = () => { if (UNITS[modelType(player.type)]?.branch !== 'air' || now() < W.flareAt || !(store.you?.flares > 0)) return; W.flareAt = now() + FLARES.cooldown; net.send({ t: 'flare' }); };
 
   /** Bu devlete ateş edilebilir mi (yer: x,z) */
-  W.hostile = (nid, x, z) => { if (!nid || nid === store.nationId) return false; const r = store.relTo(nid); if (r.status === 'self') return false; if (r.status === 'war' && net.time() >= (r.warAt || 0)) return true; if (inFrontZone(x, z)) return r.status !== 'ally'; return r.status === 'enemy'; };
+  W.hostile = (nid, x, z) => { if (!nid || nid === store.nationId) return false; const r = store.relTo(nid); if (r.status === 'self') return false; if (r.status === 'war' && net.time() >= (r.warAt || 0)) return true; if (inFrontZone(x, z)) return r.status !== 'ally'; if (r.status !== 'peace') return r.status === 'enemy'; const h = store.bySlot(slotAt(x, z)); /* müttefikin adasında onun düşmanı bana da düşman */ return !!h && inTerritory(h, x, z) && ((store.relTo(h.id).status === 'ally' && foe(store.rel(nid, h.id))) || (store.rel(nid, h.id).status === 'ally' && foe(store.relTo(h.id)))); };
+  const foe = (r) => r.status === 'enemy' || (r.status === 'war' && net.time() >= (r.warAt || 0));
   const live = (v) => v && v.def && v.obj && v.hp > 0 && !v.own;
 
   /** Işını birim kutularına karşı sınar; en yakın t */
@@ -119,7 +120,7 @@ export function createWeapons({ engine, net, store, audio, world, views, cam, pl
     const m = { t: 'fire', w: id, o: [r2(O.x), r2(O.y), r2(O.z)], d: [r4(D.x), r4(D.y), r4(D.z)] }, L = W.lock; if ((w.kind === 'missile') && L.target) { if (L.kind === 'unit') m.tgt = L.target.id; else if (L.kind === 'building') m.tgtB = [L.ref.n.id, L.ref.q.id]; else m.tgtP = [r2(L.target.x), r2(L.target.y), r2(L.target.z)]; } if (w.kind === 'torpedo' && W.lead?.u) m.tgt = W.lead.u.id;
     net.send(m); W.count++; W.lastShot = now(); W.firingUntil = now() + 0.12; if (W.ammo[id] != null) W.ammo[id] = Math.max(0, W.ammo[id] - 1);
     if (w.kind === 'bullet' || w.kind === 'shell' || w.kind === 'rocket') { const x = D.x * w.speed + v.vx, y = D.y * w.speed + v.vy, z = D.z * w.speed + v.vz, sp = Math.hypot(x, y, z); if (w.rpm < 1000 || W.count % 2 === 0) engine.fx.shot({ o: arr(O), d: [x / sp, y / sp, z / sp], v: sp, w: id }); }
-    if (w.kind !== 'bomb') { if (foot && !cam.hideOwn) { const g = v.gun?.userData.parts?.muzzle, n = Array.isArray(g) ? g[0] : g; if (n) { n.updateWorldMatrix(true, false); O.setFromMatrixPosition(n.matrixWorld); } } engine.fx.muzzle(O, D, id); }
+    if (w.kind !== 'bomb') { if (foot && !cam.hideOwn) { const g = v.gun?.userData.parts?.muzzle, n = Array.isArray(g) ? g[0] : g; if (n) { n.updateWorldMatrix(true, false); O.setFromMatrixPosition(n.matrixWorld); } } else if (foot && cam.fp) W.fpMuzzle?.(O); engine.fx.muzzle(O, D, id); }
     if (id !== 'jet_cannon' || W.count % 3 === 0) audio.play(SHOT_SOUND[id] || 'shot_mg', { pos: arr(O), rate: 0.96 + Math.random() * 0.08 });
     v.kick = 1; const rc = RECOIL[id] || 0; if (foot) { cam.pitch = Math.min(1.45, cam.pitch + rc * (player.aiming ? 0.7 : 1)); cam.yaw += (Math.random() - 0.5) * rc * 0.9; cam.kick += rc * 0.5; W.bloom = Math.min(1, W.bloom + (id === 'rifle' ? 0.09 : 0.5)); } else { cam.kick += rc; if (player.cls === 'land' && id === 'tank_cannon') { const s = player.s; s.pv += Math.cos(W.tur.ay) * 0.5; s.rv += Math.sin(W.tur.ay) * -0.3; s.vx -= D.x * 0.5; s.vz -= D.z * 0.5; } if (id === 'tank_cannon' || id === 'destroyer_gun') engine.fx.dust?.({ x: O.x, y: Math.max(0.3, v.y + 0.2), z: O.z }, 1.6); }
     if (foot && W.ammo[id] === 0 && !(W.reserve?.[id] === 0)) net.send({ t: 'reload' });

@@ -4,9 +4,9 @@ import { TIER } from './cheap.js';
 
 export const QUALITY = {
   potato: { msaa: 0, dpr: 1,   ocean: [64, 56],   shadow: 1024, tex: 256,  aniso: 1, lights: 0, lod: 0.35, detail: 0, particles: 1024 },
-  low:    { msaa: 0, dpr: 1,   ocean: [150, 128], shadow: 1024, tex: 512,  aniso: 2, lights: 0, lod: 0.55, detail: 0, particles: 3072 },
-  medium: { msaa: 2, dpr: 1,   ocean: [200, 160], shadow: 1536, tex: 1024, aniso: 4, lights: 1, lod: 0.8,  detail: 1, particles: 6144 },
-  high:   { msaa: 4, dpr: 1.5, ocean: [250, 192], shadow: 2048, tex: 1024, aniso: 8, lights: 2, lod: 1,    detail: 1, particles: 8192 },
+  low:    { msaa: 0, dpr: 1,   ocean: [150, 128], shadow: 1024, shadowEvery: 2, tex: 512,  aniso: 2, lights: 0, lod: 0.55, detail: 0, particles: 3072 },
+  medium: { msaa: 2, dpr: 1,   ocean: [200, 160], shadow: 1536, shadowEvery: 2, tex: 1024, aniso: 4, lights: 1, lod: 0.8,  detail: 1, particles: 6144 },
+  high:   { msaa: 4, dpr: 1.5, ocean: [250, 192], shadow: 2048, shadowEvery: 2, tex: 1024, aniso: 8, lights: 2, lod: 1,    detail: 1, particles: 8192 },
   ultra:  { msaa: 4, dpr: 2,   ocean: [320, 256], shadow: 4096, tex: 1024, aniso: 16, lights: 2, lod: 1.6, detail: 1, particles: 12288 },
 };
 

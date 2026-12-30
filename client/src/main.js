@@ -2,6 +2,7 @@
 import { createSettings } from './settings.js';
 import { createNet, savedToken, clearToken } from './net.js';
 import { createStore, bindStore } from './store.js';
+import { bindMarks } from './marks.js';
 import { detect } from './detect.js';
 import { createAudio } from './audio/audio.js';
 import { createEngine } from './engine/engine.js';
@@ -10,7 +11,7 @@ import { createUI } from './ui/ui.js';
 
 const canvas = document.getElementById('view'), root = document.getElementById('ui');
 const settings = createSettings(), net = createNet(), store = createStore();
-bindStore(store, net);
+bindStore(store, net); bindMarks(store, net, settings);
 if (settings.fresh) { const d = detect(); settings.setAuto(d.tier); console.info(`Grafik düzeyi: ${d.tier} (ekran kartı ${d.gpu?.toFixed(2)} ms, işlemci ${d.cpu?.toFixed(1)} ms, ${d.name})`); }
 const audio = createAudio(settings);
 const ui = createUI({ root, store, net, settings, audio });
@@ -53,7 +54,7 @@ async function boot() {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (ui.hidesWorld()) { ui.update(dt, game.hud); return; } // giriş ekranı sahneyi tümüyle örter: 3B çizme
     game.update(dt); // kamera ve varlıklar
-    held += dt; if (!(engine.potato && ui.isTabletOpen() && held < 0.09)) { engine.update(held, net.time()); engine.render(); held = 0; } // tablet açıkken arkası ~11 kez/sn yeter
+    held += dt; if (!(ui.isTabletOpen() && held < (engine.potato ? 0.09 : 0.045))) { engine.update(held, net.time()); engine.render(); held = 0; } // tablet açıkken arkası seyrek çizilir
     watch(dt);
     ui.update(dt, game.hud);
     if (settings.v.showStats && (acc += dt) > 0.25) { acc = 0; ui.setStats({ ...engine.stats(), rtt: net.rtt }); }

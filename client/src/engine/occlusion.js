@@ -26,6 +26,7 @@ export function createOcclusion(scene, renderer, settings, lite = false) {
   occ.add = (o) => { const n = { x: 0, y: 0, z: 0, hx: 1, hy: 1, hz: 1, yaw: 0, r: 1, show: true, inF: false, hidden: false, zero: 0, asked: -99, seen: -99, gen: 0, pending: false, skip: false, idx: nodes.length, phase: nodes.length % 8, dyn: false, ...o }; n.r = Math.hypot(n.hx, n.hy, n.hz); nodes.push(n); return n; };
   occ.set = (n, x, y, z, hx, hy, hz, yaw = 0) => { n.x = x; n.y = y; n.z = z; n.hx = hx; n.hy = hy; n.hz = hz; n.yaw = yaw; n.r = Math.hypot(hx, hy, hz); };
   occ.remove = (n) => { const l = nodes.pop(); if (l !== n) { nodes[n.idx] = l; l.idx = n.idx; } n.gen++; n.dead = true; };
+  occ.frustum = fr;
   occ.reset = () => { for (const n of nodes) { n.hidden = false; n.zero = 0; n.gen++; n.pending = false; } };
 
   const sphere = new THREE.Sphere();
@@ -54,15 +55,15 @@ export function createOcclusion(scene, renderer, settings, lite = false) {
   // Kamera hızlandıkça kutu şişer: sorgu gecikmesi (aralık + ≈2 kare) boyunca açığa çıkabilecek nesneler erken görünür olur.
   const pad = (n) => MARGIN + Math.min(15, speed * (every + 2)) + (n.dyn ? 0.4 : 0);
 
-  let cursor = 0, hCur = 0;
+  let cursor = 0, hCur = 0, eff = 1, effAt = 0; // eff: sorgu bütçesi; engelin az olduğu yerde boşuna sorulmaz (tümleşik kartta sorgu pahalıdır)
   /** Bu karede sorgulanacakları seçer: önce gizliler (her kare), sonra süresi gelen görünürler (dönüşümlü). */
   occ.schedule = () => {
-    for (const s of slots) s.visible = false; occ.issued = 0; if (!on || !nodes.length) return; const f = occ.frame; let k = 0, hl = 0;
+    for (const s of slots) s.visible = false; occ.issued = 0; if (!on || !nodes.length) return; const f = occ.frame; if (f - effAt > 45) { effAt = f; const r = occ.occluded / (occ.visible + occ.occluded + 1); eff += (Math.max(0.2, Math.min(1, r * 5)) - eff) * 0.5; } const QV = Math.max(2, Math.round(Q_VIS * eff)); let k = 0, hl = 0;
     const put = (n) => { const s = slots[k++], m = pad(n), e = s.matrixWorld.elements, c = Math.cos(n.yaw), q = Math.sin(n.yaw), X = n.hx + m, Y = n.hy + m, Z = n.hz + m; e[0] = c * X; e[1] = 0; e[2] = -q * X; e[4] = 0; e[5] = Y; e[6] = 0; e[8] = q * Z; e[9] = 0; e[10] = c * Z; e[12] = n.x; e[13] = n.y; e[14] = n.z; e[3] = e[7] = e[11] = 0; e[15] = 1; s.userData.n = n; s.visible = true; n.asked = f; };
     const N = nodes.length; cursor %= N; let last = cursor;
     for (let i = 0; i < N && k < Q_HID; i++) { const n = nodes[(hCur + i) % N]; hl = i; if (n.inF && n.hidden && !n.pending && !n.skip && f - n.asked >= every) put(n); }
     hCur = (hCur + hl + 1) % N;
-    const lim = k + Q_VIS;
+    const lim = k + QV;
     for (let i = 0; i < N && k < lim; i++) { const j = (cursor + i) % N, n = nodes[j]; last = j; if (!n.inF || n.hidden || n.pending || n.skip || n.inside) continue; if (f - n.asked >= (n.zero ? 1 : n.d > 900 ? 14 : 7 + (n.idx & 3))) put(n); }
     cursor = last + 1; occ.issued = k;
   };

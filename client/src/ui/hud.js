@@ -69,15 +69,16 @@ export function createHud({ root, ctx }) {
   const stats = h('div', { class: 'stats', hidden: true });
 
   // ---- ölüm ----
-  let died = null, wasDead = false, where = 'front'; // sunucu süre dolunca seçilen yerde kendiliğinden doğurur; varsayılan öldüğün yer net.on('died', (m) => { died = m; });
+  let died = null, wasDead = false, where = 'front'; // sunucu süre dolunca seçilen yerde kendiliğinden doğurur; varsayılan öldüğün yer
+  net.on('died', (m) => { died = m; });
   const dWho = h('p', { class: 'dwho' }), dCnt = h('p', { class: 'dcnt' }), go = async (b, w) => { b.classList.add('busy'); const r = await net.act('deploy', { where: w }); b.classList.remove('busy'); if (r.ok) where = w; else ui.notify(r.err || 'Yer seçilemedi', 'bad'); };
   const dF = button('Cepheye dön', (b) => go(b, 'front'), { cls: 'big light', ic: 'front' }), dH = button('Üssüme dön', (b) => go(b, 'home'), { cls: 'big light', ic: 'home' }); dF.append(h('kbd', null, '1')); dH.append(h('kbd', null, '2'));
   const dead = h('div', { class: 'dead', role: 'dialog', 'aria-label': 'Etkisiz kaldın', hidden: true }, h('h2', null, 'Etkisiz kaldın'), dWho, dCnt, h('div', { class: 'dbtn' }, dF, dH));
   addEventListener('keydown', (e) => { if (dead.hidden || ui.isTyping() || ctx.tabletOpen() || e.repeat) return; if (e.code === 'Digit1') dF.click(); if (e.code === 'Digit2') dH.click(); });
   function paintDead(hud) {
-    const on = !!(hud.mode === 'dead' || store.you?.dead) && !!store.nationId; if (on !== wasDead) { wasDead = on; show(dead, on); if (on) { document.exitPointerLock?.(); where = inFrontZone(hud.x || 0, hud.z || 0) ? 'front' : 'home'; } else died = null; } if (!on) return;
+    const on = !!(hud.mode === 'dead' || store.you?.dead) && !!store.nationId; if (on !== wasDead) { wasDead = on; show(dead, on); if (on) { document.exitPointerLock?.(); where = inFrontZone(hud.x || 0, hud.z || 0) ? 'front' : died?.host ? 'ally' : 'home'; } else died = null; } if (!on) return;
     const by = hud.killer || died?.by, k = by == null || by === '' || by === 0 ? '' : typeof by === 'object' ? by.name || nName(by.nationId) : nName(by), w = WEAPONS[died?.w || hud.killer?.w]?.name; setText(dWho, k ? `${k} seni vurdu${w ? ` (${w})` : ''}.` : 'Aracını ya da canını kaybettin. Para kaybın yok.');
-    const at = hud.respawnAt || store.you?.respawnAt || died?.respawnAt || 0, left = Math.max(0, Math.min(at - net.time(), RESPAWN_DELAY * 4)); setText(dCnt, left > 0 ? `${Math.ceil(left)} sn sonra ${where === 'front' ? 'cephede' : 'üssünde'} olacaksın` : 'Dönülüyor'); setAttr(dF, 'aria-pressed', String(where === 'front')); setAttr(dH, 'aria-pressed', String(where === 'home'));
+    const at = hud.respawnAt || store.you?.respawnAt || died?.respawnAt || 0, left = Math.max(0, Math.min(at - net.time(), RESPAWN_DELAY * 4)); setText(dCnt, left > 0 ? `${Math.ceil(left)} sn sonra ${where === 'front' ? 'cephede' : where === 'ally' ? `${store.nations.get(died?.host)?.name || 'müttefik'} adasında` : 'üssünde'} olacaksın` : 'Dönülüyor'); setAttr(dF, 'aria-pressed', String(where === 'front')); setAttr(dH, 'aria-pressed', String(where === 'home'));
   }
 
   const off = h('div', { class: 'offline', role: 'alert', hidden: true }, icon('enemy'), h('div', null, h('strong', null, 'Bağlantı koptu'), h('p', null, 'Yeniden bağlanılıyor. İlerlemen sunucuda kayıtlı.')));

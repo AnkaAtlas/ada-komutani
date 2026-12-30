@@ -194,3 +194,6 @@ export const AI_PERSONALITIES = {
   firsatci:  { name: 'Fırsatçı',  aggression: 0.6, economy: 0.6, loyalty: 0.1, defense: 0.4 },
   diplomat:  { name: 'Diplomat',  aggression: 0.1, economy: 0.7, loyalty: 0.95, defense: 0.6 },
 };
+
+/** Ada yöneticileri: step karar aralığı (sn), autoMax en çok $/dk, fillTries aynı bina için arka arkaya doldurma sınırı */
+export const GOV = { step: 6, autoMax: 100000, prioMax: 6, fillTries: 14 };

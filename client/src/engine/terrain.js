@@ -79,7 +79,7 @@ export function createTerrain(scene, tex, occ) {
     if (!idx.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
     g.setIndex(pos.length / 3 > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1)); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
   }
-  const mkMesh = (g, x, z) => { const m = new THREE.Mesh(g, mat); m.position.set(x, 0, z); m.updateMatrix(); m.matrixAutoUpdate = false; m.receiveShadow = true; m.visible = false; m.frustumCulled = false; group.add(m); m.updateMatrixWorld(true); return m; };
+  const mkMesh = (g, x, z) => { const m = new THREE.Mesh(g, mat); m.position.set(x, 0, z); m.updateMatrix(); m.matrixAutoUpdate = false; m.receiveShadow = true; m.visible = false; m.frustumCulled = false; m.renderOrder = 10; /* pahalı zemin gölgelendiricisi en son: önündekiler onu örter */ group.add(m); m.updateMatrixWorld(true); return m; };
 
   // ---- dokular: kara maskesi, kıyı uzaklığı, zemin boyası ----
   function paintCells(I) {

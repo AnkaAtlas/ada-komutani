@@ -49,14 +49,21 @@ export function createOcean(scene, tex) {
         float nh=max(dot(N,normalize(uSunDir+V)),0.); nh*=nh; nh*=nh; nh*=nh; nh*=nh; nh*=nh; nh*=nh; float fo=smoothstep(2.3,.05,depth)*smoothstep(.62,.98,.5+.5*sin(depth*3.1+uTime*1.15+nn.x*8.))*.7+smoothstep(.75,.0,depth)*.6;
         vec3 c=mix(body,sky,F)+uSunColor*nh*nh*mix(.7,.3,uNight)*step(0.,uSunDir.y); c=mix(c,uAmbient+uSunColor*max(uSunDir.y,.1)*.3,min(fo,1.)*.9); o=vec4(applyFog(c,rel),1.); }`; }
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.frustumCulled = false; mesh.renderOrder = TIER.potato ? 900 : -10; mesh.matrixAutoUpdate = false; mesh.name = 'okyanus'; scene.add(mesh);
-  let key = '';
+  let key = '', per = 0, nseg = 0; const ray = new THREE.Vector3();
+  /** Görüş konisinin yatay yayı dışındaki deniz dilimlerini çizmez. Koni dikey ekseni içeriyorsa (aşağı ya da yukarı bakış) hepsi çizilir. */
+  function cull(camera) {
+    const g = mesh.geometry; if (!per) return; const all = () => g.setDrawRange(0, per * nseg); const ty = Math.tan(camera.fov * Math.PI / 360), tx = ty * camera.aspect; ray.set(0, 0, -1).transformDirection(camera.matrixWorld); const f = Math.atan2(ray.z, ray.x), pitch = Math.asin(Math.min(1, Math.abs(ray.y))); if (pitch + Math.atan(Math.hypot(tx, ty)) > 1.5) return all();
+    let lo = 0, hi = 0; for (let i = 0; i < 4; i++) { ray.set(i & 1 ? tx : -tx, i & 2 ? ty : -ty, -1).transformDirection(camera.matrixWorld); let d = Math.atan2(ray.z, ray.x) - f; d = Math.atan2(Math.sin(d), Math.cos(d)); lo = Math.min(lo, d); hi = Math.max(hi, d); }
+    const w = Math.PI * 2 / nseg, pad = 0.12 + w * 2 + Math.min(0.8, 2 * Math.max(1, G.uSwell.value) / Math.max(2, Math.abs(camera.position.y))), n = Math.ceil((hi - lo + pad * 2) / w); if (n >= nseg) return all(); const a = (((Math.floor((f + lo - pad) / w)) % nseg) + nseg) % nseg; g.setDrawRange(a * per, n * per); // pay: suya yakınken dalgaların yatay kayması büyür
+  }
   function build(rings, segs, far) {
     const kk = [rings, segs, far].join(); if (kk === key) return; key = kk; mesh.geometry.dispose();
     const r0 = 1.2, ratio = Math.pow(far / r0, 1 / (rings - 1)), pos = new Float32Array((rings * segs + 1) * 3), idx = [];
     for (let i = 0; i < rings; i++) { const r = r0 * Math.pow(ratio, i); for (let j = 0; j < segs; j++) { const a = (j + (i & 1) * 0.5) / segs * Math.PI * 2, k = (1 + i * segs + j) * 3; pos[k] = Math.cos(a) * r; pos[k + 2] = Math.sin(a) * r; } }
-    for (let j = 0; j < segs; j++) idx.push(0, 1 + (j + 1) % segs, 1 + j);
-    for (let i = 0; i < rings - 1; i++) for (let j = 0; j < segs; j++) { const j2 = (j + 1) % segs, a = 1 + i * segs + j, b = 1 + i * segs + j2, c = a + segs, d = b + segs; if (i & 1) idx.push(a, 1 + (i + 1) * segs + j2, c, a, b, 1 + (i + 1) * segs + j2); else idx.push(a, b, c, b, d, c); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1)); mesh.geometry = g; uniforms.uSpacing.value = Math.max(ratio - 1, Math.PI * 2 / segs);
+    // Dizin dilim dilim (açıya göre) sıralanır ve iki kez yazılır: bakılan yay tek çizimle, kesintisiz bir aralık olarak çizilir
+    for (let j = 0; j < segs; j++) { idx.push(0, 1 + (j + 1) % segs, 1 + j); for (let i = 0; i < rings - 1; i++) { const j2 = (j + 1) % segs, a = 1 + i * segs + j, b = 1 + i * segs + j2, c = a + segs, d = b + segs; if (i & 1) idx.push(a, 1 + (i + 1) * segs + j2, c, a, b, 1 + (i + 1) * segs + j2); else idx.push(a, b, c, b, d, c); } }
+    per = idx.length / segs; nseg = segs; const one = idx.length, ix = new Uint32Array(one * 2); ix.set(idx); ix.set(idx, one);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(ix, 1)); mesh.geometry = g; uniforms.uSpacing.value = Math.max(ratio - 1, Math.PI * 2 / segs);
   }
   /** Fazlar JS'te çift duyarlıkla hesaplanır; GPU ve waveHeight aynı sayıyı kullanır. */
   function phases(time, swell) { for (let i = 0; i < WAVES; i++) { const w = K[i], a = w.amp * swell; G.uWave.value[i].set(w.x, w.z, a, (w.w * time) % (Math.PI * 2)); G.uSteep.value[i] = Math.min(w.s / (w.k * Math.max(a, 1e-3) * WAVES), 1 / (w.k * Math.max(a, 1e-3) * WAVES)); } }
@@ -69,5 +76,5 @@ export function createOcean(scene, tex) {
       px = x - ox; pz = z - oz; }
     return y;
   }
-  return { mesh, build, phases, waveHeight };
+  return { mesh, build, phases, waveHeight, cull };
 }

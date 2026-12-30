@@ -8,7 +8,7 @@ import { stepDefense, stepContacts, stepPlayerLocks } from './defense.js';
 import { stepFront, stepSupply } from './front.js';
 import { stepArmy, sendFront, recallFront, returnArmies } from './army.js';
 import { stepGarrison } from './garrison.js';
-import { stepRaids, startRaid, recallRaid, returnRaids } from './raids.js';
+import { stepRaids, startRaid, startAid, recallRaid, returnRaids } from './raids.js';
 import { stepLocks } from './ai.js';
 import { markMoved } from './snapshot.js';
 
@@ -23,7 +23,7 @@ export function stepSim(world, dt) {
 }
 const err = (e) => ({ ok: false, err: e });
 export function simAct(world, nation, a, args, session) {
-  if (!nation) return err('Devlet yok'); args = args || {}; if (a === 'raid') return startRaid(world, nation, args); if (a === 'recallRaid') return recallRaid(world, nation, args.id); if (a === 'frontSend') return sendFront(world, nation, args.count); if (a === 'frontRecall') return recallFront(world, nation);
+  if (!nation) return err('Devlet yok'); args = args || {}; if (a === 'raid') return startRaid(world, nation, args); if (a === 'aid') return startAid(world, nation, args); if (a === 'recallRaid') return recallRaid(world, nation, args.id); if (a === 'frontSend') return sendFront(world, nation, args.count); if (a === 'frontRecall') return recallFront(world, nation);
   const p = playerOf(world, session); if (!p) return err('Oyunda değilsin');
   switch (a) { case 'spawnVehicle': return spawnVehicle(world, nation, p, args.type); case 'storeVehicle': return storeVehicle(world, nation, p); case 'enter': return enter(world, p, args.id); case 'exit': return exitVehicle(world, p); case 'deploy': return deploy(world, p, args.where, args.to); case 'watch': return watch(world, p, args); case 'sail': return sail(world, nation, p, args.to); default: return err('Bilinmeyen işlem'); }
 }

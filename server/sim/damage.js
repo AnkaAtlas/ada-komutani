@@ -1,7 +1,7 @@
 // Hasar, ölüm, ödül, asist, seri; patlama alanı; bina hasarı.
 import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY, INFANTRY_SHARE } from '../../shared/config.js';
 import { yawTo } from '../../shared/geom.js';
-import { canDamage } from '../world.js';
+import { canDamage, nationAt, relStatus } from '../world.js';
 import { simOf, removeEnt, stock, queryUnits, emitBoom } from './state.js';
 import { distUnit, distBox, los, natInfo, isFront, buildingAt } from './collide.js';
 import { slotAt } from '../../shared/terrain.js';
@@ -79,7 +79,7 @@ function infantryPay(world, S, n, amount, victim, front) {
 }
 function playerDied(world, pid, by, w, e) {
   const p = P(world, pid); if (!p) return; const s = p.session; s.entId = 0; s.vehId = 0; s.respawnAt = world.time + RESPAWN_DELAY; p.streak = 0; p.lx = e.x; p.lz = e.z; p.reloadUntil = 0; p.youDirty = true;
-  p.where = isFront(e.x, e.z) ? 'front' : 'home'; s.send({ t: 'died', by, w, respawnAt: s.respawnAt });
+  p.where = isFront(e.x, e.z) ? 'front' : 'home'; const h = p.where === 'home' && nationAt(world, e.x, e.z); if (h && h.id !== s.nationId && ['ally', 'self'].includes(relStatus(world, s.nationId, h.id))) { p.where = 'ally'; p.host = h.id; } /* müttefikin adasında düşen orada doğar */ s.send({ t: 'died', by, w, respawnAt: s.respawnAt, ...(p.where === 'ally' && { host: p.host }) });
 }
 export function reward(world, p, amount, why, at) {
   const n = world.nations.get(p.session.nationId); if (!n || !(amount > 0)) return; amount = Math.round(amount); deps.addMoney(world, n, amount); deps.addScore(world, n, Math.max(1, Math.round(amount / 6)));

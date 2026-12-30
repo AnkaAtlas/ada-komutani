@@ -20,16 +20,19 @@ seviye 1 kara, 2 deniz ve hava savunma, 3 helikopter, savaş uçağı ve muhrip,
 | W A S D | Hareket / gaz | R | Şarjör |
 | Shift | Koş / art yakıcı | X | Flare |
 | Boşluk, Ctrl | Zıpla-yüksel, çömel-alçal | G | İniş takımı |
-| Sağ tık | Nişan | V | Kokpit görünümü |
-| 1-4 | Silah seç | B, M | İnşaat, harita |
+| Sağ tık | Nişan | V | Yürürken birinci şahıs, araçta kokpit |
+| 1-4 | Silah seç | B, M, N | İnşaat, harita, baktığın yeri işaretle |
 
 Uçak: W ile gaz, Shift ile art yakıcı, yaklaşık 220 km/sa'i geçince fareyi yukarı çek.
 Binaların yerini değiştirmek için: Tablet > **Düzenleme**. Binayı planda sürükle, R ile döndür. Ücretsizdir ve hemen olur.
 Fetih: savaştığın devletin karargâhını yıkarsan adası binalarıyla senin olur ve geliri sana akar (en çok 8 ada). Hangi adanı yöneteceğini Üs ya da İnşaat ekranından seçersin. Adasını kaybeden oyuncu parası ve birlikleriyle yeni bir küçük adada sürdürür; bunu kapatmak için `shared/config.js` içinde `CONQUER_PLAYERS = false`.
 Filo: Tablet > Ordu > Baskın ekranından piyadeyle birlikte savaş gemisi ve uçak gönder. Yoldayken **İzle** ile gemideki askerlerini gör ya da **Gemiye bin** ile onlarla karaya çık. Çıkarma gemin varsa haritada bir ada seçip **Gemiyle git**.
+Yöneticiler: ele geçirdiğin adaya Tablet > **Yöneticiler** ekranından yönetici ata. Kasasına para gönder ya da dakikalık ödeme bağla, önce hangi binaları kuracağını sırayla seç. Yönetici yalnız kendi kasasını harcar; hasarı onarır, kurar, yükseltir, denizi doldurur.
+İşaretler: **N** baktığın yeri işaretler, haritada sağ tık da aynı işi yapar. İşaret mini haritada, pusulada ve sahada görünür; müttefiklerin iki dakika görür (Ayarlar'dan kapatılır).
 Para: Tablet > **Görevler** ekranındaki üç dönen görev ve ticaret seferleri ek kazanç sağlar.
 Cepheye piyade: Tablet > Ordu > **Cephe**. Vurdukları her askerin ödülünün yarısı senindir. Baskını ya da cephedeki birliğini **İzle** düğmesiyle uzaktan seyredebilirsin (Boşluk: sıradaki birlik, F: bitir).
-Müttefik üssüne gitmek için: Tablet > Diplomasi > müttefikini seç > **Üssüne git**.
+Müttefik üssüne gitmek için: Tablet > Diplomasi > müttefikini seç > **Üssüne git**. Orada müttefikinin düşmanlarıyla, sen onlarla savaşta olmasan da çatışabilirsin; onun fabrikasından kendi aracını çıkarabilirsin.
+Müttefike asker: aynı ekranda **Asker gönder**. Birlikler varınca müttefikinin ordusuna katılır ve geri gelmez; yoldayken geri çağırabilirsin.
 Yağmur görüntüsünü kapatmak için: Tablet > Ayarlar > Görüntü > **Yağmur görüntüsü**. Yalnız senin ekranını etkiler.
 Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
 

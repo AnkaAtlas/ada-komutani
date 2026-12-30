@@ -43,6 +43,21 @@ function tune(mat, aniso) { if (mat.name === 'BaseAtlas') return baseAtlas; if (
 const clean = (s) => s.replace(/^L\d_/, '').replace(/\.\d+$/, '');
 
 const FUSE = /^(wheel|idler|sprocket|track|aileron|elevator|flap|rudder)/; // patateste kıpırdamayan küçük parçalar
+const multi = (o) => !!o.parent && !o.parent.isMesh && o.isMesh && o.name.startsWith(o.parent.name + '_') && /^L\d_/.test(o.parent.name), primsOf = (o) => (o.isMesh ? [o] : o.children.filter(multi)), keyOf = (o) => o.name.replace(/^L\d_/, ''); // çok malzemeli düğüm: Group + <ad>_1, <ad>_2
+/** Uzak düzeyin (L2) camını gövde malzemesine katar: bir çizim eksilir */
+function mergeGlass(scene) {
+  // uzak düzeyde cam ayrı çizim olmasın: gövde malzemesine katılır
+  const l2 = []; scene.traverse((o) => { if (multi(o) && /^L2_/.test(o.name)) l2.push(o); }); for (const g of l2) if (role(g.material) === 'glass') { const to = l2.find((o) => o.parent === g.parent && role(o.material) === 'main' && o.material.map); if (!to) continue; const c = g.geometry.clone(), n = c.attributes.position.count; if (!c.attributes.uv) c.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).fill(0.5), 2)); const t = to.geometry.clone(); for (const x of [c, t]) for (const k of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(k)) x.deleteAttribute(k); if (to.material.vertexColors) continue; const m = mergeGeometries([t, c]); if (m) { m.computeBoundingSphere(); to.geometry = m; g.removeFromParent(); } }
+}
+/** Küçük parçaları (tekerlek, kanatçık...) aynı malzemeli gövdeye kaynatır */
+function fuse(scene, l0) {
+  const body = l0.find((o) => keyOf(o) === 'body'), by = new Map(); if (!body || primsOf(body).some((p) => p.isSkinnedMesh)) return; for (const o of l0) if (FUSE.test(keyOf(o)) && o.isMesh && !o.children.length) { if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(o); }
+  scene.updateMatrixWorld(true); for (const [mat, list] of by) {
+    const to = primsOf(body).find((x) => x.material === mat) || list.shift(), inv = to.matrixWorld.clone().invert(), all = [to.geometry, ...list.map((o) => o.geometry.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld)))]; if (all.length < 2) continue;
+    const keep = Object.keys(to.geometry.attributes).filter((k) => all.every((g) => g.attributes[k])), g = mergeGeometries(all.map((x) => { const c = x.clone(); for (const k of Object.keys(c.attributes)) if (!keep.includes(k)) c.deleteAttribute(k); return c; })); if (!g) continue;
+    g.computeBoundingSphere(); to.geometry = g; for (const o of list) o.removeFromParent();
+  }
+}
 /** Patates modu: L0 düğümleri L1 geometrisini kullanır, L1 düğümleri atılır (boş uçlar ve sıra düzeni korunur);
  *  küçük parçalar aynı malzemeli gövdeye kaynatılır. Tank 24 çizim yerine 5 çizimle biter. */
 function slim(scene) {
@@ -52,21 +67,15 @@ function slim(scene) {
   const pairs = []; for (const o of l0) { const a = prims(o), b = prims(l1.get(key(o))); for (const p of a) { const q = b.find((x) => x.material === p.material); if (!q) return; pairs.push([p, q]); } if (a.length !== b.length) return; }
   if (l0.length !== l1.size) return; for (const [p, q] of pairs) p.geometry = q.geometry; const drop = []; scene.traverse((o) => { if (/^L1_/.test(o.name) && !/^L1_/.test(o.parent?.name || '')) drop.push(o); }); for (const o of drop) o.removeFromParent();
   scene.traverse((o) => { if (o.isMesh) o.geometry.deleteAttribute('tangent'); }); scene.userData.slim = true;
-  // uzak düzeyde cam ayrı çizim olmasın: gövde malzemesine katılır
-  const l2 = []; scene.traverse((o) => { if (multi(o) && /^L2_/.test(o.name)) l2.push(o); }); for (const g of l2) if (role(g.material) === 'glass') { const to = l2.find((o) => o.parent === g.parent && role(o.material) === 'main' && o.material.map); if (!to) continue; const c = g.geometry.clone(), n = c.attributes.position.count; if (!c.attributes.uv) c.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).fill(0.5), 2)); const t = to.geometry.clone(); for (const x of [c, t]) for (const k of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(k)) x.deleteAttribute(k); if (to.material.vertexColors) continue; const m = mergeGeometries([t, c]); if (m) { m.computeBoundingSphere(); to.geometry = m; g.removeFromParent(); } }
-  const body = l0.find((o) => key(o) === 'body'), by = new Map(); if (!body || pairs.some(([p]) => p.isSkinnedMesh)) return; for (const o of l0) if (FUSE.test(key(o)) && o.isMesh && !o.children.length) { if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(o); }
-  scene.updateMatrixWorld(true); for (const [mat, list] of by) {
-    const to = prims(body).find((x) => x.material === mat) || list.shift(), inv = to.matrixWorld.clone().invert(), all = [to.geometry, ...list.map((o) => o.geometry.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld)))]; if (all.length < 2) continue;
-    const keep = Object.keys(to.geometry.attributes).filter((k) => all.every((g) => g.attributes[k])), g = mergeGeometries(all.map((x) => { const c = x.clone(); for (const k of Object.keys(c.attributes)) if (!keep.includes(k)) c.deleteAttribute(k); return c; })); if (!g) continue;
-    g.computeBoundingSphere(); to.geometry = g; for (const o of list) o.removeFromParent();
-  }
+  mergeGlass(scene);
+  fuse(scene, l0);
 }
 
 /** Sahneyi LOD düzeylerine ayırır. Örnekli çizim için düz parça listesi de çıkarır. */
 export function parse(name, scene, aniso = 4) {
   scene.updateMatrixWorld(true); let skinned = false;
   scene.traverse((o) => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map((m) => tune(m, aniso)) : tune(o.material, aniso); if (o.isSkinnedMesh) skinned = true; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); } });
-  if (TIER.potato) slim(scene);
+  if (TIER.potato) slim(scene); else { const l1 = []; scene.traverse((o) => { if (/^L1_/.test(o.name) && !multi(o)) l1.push(o); }); fuse(scene, l1); mergeGlass(scene); }
   const levels = [0, 1, 2].map((l) => { const out = []; scene.traverse((o) => { const m = o.name.match(/^L(\d)_/); if (m && +m[1] === l) { let p = o.parent, top = true; while (p) { if (p.name && /^L\d_/.test(p.name)) { top = false; break; } p = p.parent; } if (top) out.push(o); } }); return out; });
   if (!levels[0].length) levels[0] = [...scene.children]; if (!levels[1].length) levels[1] = levels[0]; if (!levels[2].length) levels[2] = levels[1];
   const lods = levels.map((roots) => {

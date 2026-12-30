@@ -18,6 +18,7 @@ export function createHudCanvas(cv) {
     const W = Math.min(430 * u, w * 0.36), y = 14 * u, cx = w / 2, deg = compassDeg(hud.yaw || 0), pp = W / 110; c.save();
     c.fillStyle = 'rgba(8,34,43,.55)'; c.fillRect(cx - W / 2, y - 4 * u, W, 31 * u); c.beginPath(); c.rect(cx - W / 2, y - 4 * u, W, 31 * u); c.clip(); c.textBaseline = 'middle'; c.fillStyle = c.strokeStyle = INK; c.textAlign = 'center';
     c.beginPath(); for (let a = Math.ceil((deg - 56) / 5) * 5; a <= deg + 56; a += 5) { const x = cx + (a - deg) * pp, m = ((a % 360) + 360) % 360; c.moveTo(x, y + 27 * u); c.lineTo(x, y + (m % 15 ? 23 : 19) * u); if (m % 45 === 0) { font(16, 700); c.fillText(DIRS[m], x, y + 7 * u); } else if (m % 15 === 0) { font(11, 400); c.globalAlpha = 0.8; c.fillText(m, x, y + 8 * u); c.globalAlpha = 1; } } c.lineWidth = 1.3 * u; c.stroke(); c.restore();
+    for (const m of hud.marks || []) { const r = wrapPi(m.yaw - (hud.yaw || 0)) * -D, x = cx + clamp(r * pp, -W / 2, W / 2), b = y + 27 * u; c.fillStyle = m.color; c.strokeStyle = SHADE; c.lineWidth = 2 * u; c.beginPath(); c.moveTo(x, b - 9 * u); c.lineTo(x + 5 * u, b); c.lineTo(x - 5 * u, b); c.closePath(); c.stroke(); c.fill(); }
     // işaretler: yakın temas ve füze yönleri
     for (const m of hud.incoming || []) { const r = wrapPi(m.yaw - hud.yaw) * -D; c.fillStyle = RED; c.fillRect(cx + clamp(r * pp, -W / 2, W / 2) - 2 * u, y - 4 * u, 4 * u, 31 * u); }
     c.fillStyle = '#ff7a3d'; c.beginPath(); c.moveTo(cx - 6 * u, y - 6 * u); c.lineTo(cx + 6 * u, y - 6 * u); c.lineTo(cx, y + 2 * u); c.fill();
@@ -29,9 +30,9 @@ export function createHudCanvas(cv) {
       if (m.x < -60 || m.y < -60 || m.x > w + 60 || m.y > h + 60) continue;
       const near = m.dist < 60, a = clamp(1.25 - (m.dist || 0) / 2600, 0.45, 1), col = m.color || REL_COLOR[m.kind] || INK; c.globalAlpha = a;
       const isP = /player|friend|ally|self|name/.test(m.kind), s = (near ? 5.5 : 4.5) * u;
-      if (m.kind === 'objective' || m.kind === 'home' || m.kind === 'front' || m.kind === 'crate') { c.beginPath(); c.moveTo(m.x, m.y); c.lineTo(m.x - 7 * u, m.y - 11 * u); c.lineTo(m.x, m.y - 22 * u); c.lineTo(m.x + 7 * u, m.y - 11 * u); c.closePath(); line(col, 2); }
+      if (m.kind === 'objective' || m.kind === 'home' || m.kind === 'front' || m.kind === 'crate' || m.kind === 'mark') { c.beginPath(); c.moveTo(m.x, m.y); c.lineTo(m.x - 7 * u, m.y - 11 * u); c.lineTo(m.x, m.y - 22 * u); c.lineTo(m.x + 7 * u, m.y - 11 * u); c.closePath(); line(col, 2); }
       else drawContact(c, m.type || (isP ? 'dot' : 'air'), m.x, m.y - s, s, col);
-      let y = m.y - (m.kind === 'objective' || m.kind === 'crate' ? 28 : 14) * u;
+      let y = m.y - (m.kind === 'objective' || m.kind === 'crate' || m.kind === 'mark' ? 28 : 14) * u;
       if (m.hp != null && m.hp < 1 && m.hp > 0) { const W = 38 * u; c.fillStyle = SHADE; c.fillRect(m.x - W / 2 - 1, y - 4 * u, W + 2, 5 * u); c.fillStyle = m.hp < 0.35 ? RED : INK; c.fillRect(m.x - W / 2, y - 3 * u, W * m.hp, 3 * u); y -= 8 * u; }
       if (names && m.label) { font(13, 600); text(m.label, m.x, y); if (m.dist > 80) { font(11, 400); text(m.dist > 1000 ? (m.dist / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m.dist) + ' m', m.x, m.y + 13 * u); } }
       else if (m.dist > 80) { font(11, 400); text(m.dist > 1000 ? (m.dist / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m.dist) + ' m', m.x, y); }

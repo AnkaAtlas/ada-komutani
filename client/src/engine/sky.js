@@ -101,7 +101,7 @@ export function createSky(scene, pipeline, settings, tex) {
 
   // ---- gölge basamakları ----
   const tmpC = new THREE.Color(), basis = new THREE.Matrix4(), inv = new THREE.Matrix4(), v = new THREE.Vector3(), zero = new THREE.Vector3(), upV = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3();
-  sky.shadow = { r0: 60, r1: 420, c0: new THREE.Vector3(), c1: new THREE.Vector3(), on: true, tick: 0 }; const sh = sky.shadow; const shadowDir = new THREE.Vector3(0, 1, 0);
+  sky.shadow = { r0: 60, r1: 420, c0: new THREE.Vector3(), c1: new THREE.Vector3(), on: true, tick: 0, at: new THREE.Vector3(1e9, 0, 0) }; const sh = sky.shadow; const shadowDir = new THREE.Vector3(0, 1, 0);
   function place(light, center, r, size, depth) {
     basis.lookAt(shadowDir, zero, upV); inv.copy(basis).transpose(); v.copy(center).applyMatrix4(inv); const t = 2 * r / size; v.x = Math.round(v.x / t) * t; v.y = Math.round(v.y / t) * t; v.applyMatrix4(basis);
     light.target.position.copy(v); light.position.copy(shadowDir).multiplyScalar(depth).add(v); const c = light.shadow.camera;
@@ -121,8 +121,10 @@ export function createSky(scene, pipeline, settings, tex) {
     // bakılan zemin noktasına doğru kaydır
     const reach = down > 0.05 ? Math.min(agl / down, 5000) * Math.sqrt(1 - Math.min(1, down * down)) : 1e9;
     sh.c0.copy(camera.position).addScaledVector(fwd, Math.min(sh.r0 * 0.75, reach)); sh.c0.y = groundY; sh.c1.copy(camera.position).addScaledVector(fwd, Math.min(sh.r1 * 0.7, reach)); sh.c1.y = groundY;
-    place(sun0, sh.c0, sh.r0, sh.size, 500); sun0.shadow.needsUpdate = true;
-    if (sh.tick-- <= 0) { place(sun1, sh.c1, sh.r1, sh.size, 1600); sun1.shadow.needsUpdate = true; sh.tick = 2; } // uzak basamak 3 karede bir
+    // Yakın harita her N karede, uzak harita 2N karede bir; ikisi aynı kareye denk gelmez. Kart zorlanıp çözünürlük düştüyse N artar.
+    const N = (pipeline.q.shadowEvery || 1) + (pipeline.scale < 0.8 ? 1 : 0), all = sh.tick <= 0 || sh.at.distanceToSquared(camera.position) > (sh.r0 * 0.4) ** 2; sh.tick = all ? 1 : sh.tick + 1; if (sh.tick > 1e6) sh.tick = 1;
+    if (all || sh.tick % N === 0) { place(sun0, sh.c0, sh.r0, sh.size, 500); sun0.shadow.needsUpdate = true; sh.at.copy(camera.position); }
+    if (all || sh.tick % Math.max(3, N * 2) === 1) { place(sun1, sh.c1, sh.r1, sh.size, 1600); sun1.shadow.needsUpdate = true; }
   };
 
   let flash = 0, nextBolt = 6, tgt = WEATHER.clear;

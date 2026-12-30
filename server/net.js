@@ -4,6 +4,7 @@ import { packCells, countLand, hqLevel } from '../shared/terrain.js';
 import { relStatus, isOnline, rootOf, islandsOf } from './world.js';
 import { act, settleOffline } from './rules.js';
 import { banner } from './diplomacy.js';
+import { govView } from './governor.js';
 import { tokenHash } from './auth.js';
 
 const NEWS_MAX = 80, CHAT_MAX = 80, CHAT_LEN = 200, AUTH_WAIT = 8000;
@@ -72,7 +73,7 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
     /** Beklemeden yayınla: ada el değiştirirken sıra önemlidir */ nationNow(n) { nationDirty.delete(n.id); lastNation.set(n.id, performance.now()); all({ t: 'nation', n: detail(world, n) }); },
   };
 
-  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power })) }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
+  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power, gov: govView(c) })) }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
   /** Birleştirilmiş yayınlar; her tikte çağrılır. */
   function flush() {
     const now = performance.now();

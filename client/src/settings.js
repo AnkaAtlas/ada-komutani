@@ -12,6 +12,7 @@ export const SCHEMA = [
     { id: 'particles', name: 'Parçacık yoğunluğu', type: 'range', min: 0.2, max: 1, step: 0.1, def: 1 },
     { id: 'rain', name: 'Yağmur görüntüsü', type: 'bool', def: true },
     { id: 'occlusion', name: 'Occlusion culling', type: 'bool', def: true },
+    { id: 'firstPerson', name: 'Yürürken birinci şahıs görüş', type: 'bool', def: false },
     { id: 'fov', name: 'Görüş açısı', type: 'range', min: 55, max: 100, step: 1, def: 72, unit: '°' },
     { id: 'fpsLimit', name: 'FPS sınırı', type: 'choice', def: '0', options: { 0: 'Sınırsız', 30: '30', 60: '60', 120: '120' } },
     { id: 'showStats', name: 'Performans göstergesi', type: 'bool', def: false },
@@ -35,6 +36,7 @@ export const SCHEMA = [
     { id: 'uiScale', name: 'Arayüz boyutu', type: 'range', min: 0.8, max: 1.4, step: 0.05, def: 1 },
     { id: 'showNames', name: 'İsim etiketleri', type: 'bool', def: true },
     { id: 'showMinimap', name: 'Mini harita', type: 'bool', def: true },
+    { id: 'shareMarks', name: 'İşaretlerimi müttefiklerime göster', type: 'bool', def: true },
     { id: 'showHints', name: 'İpuçları', type: 'bool', def: true },
     { id: 'reduceShake', name: 'Kamera sarsıntısını azalt', type: 'bool', def: false },
   ] },
@@ -52,7 +54,7 @@ export const KEY_DEFS = {
   forward: ['İleri / gaz artır', 'KeyW'], back: ['Geri / gaz azalt', 'KeyS'], left: ['Sol', 'KeyA'], right: ['Sağ', 'KeyD'],
   jump: ['Zıpla / yüksel', 'Space'], sprint: ['Koş / art yakıcı', 'ShiftLeft'], crouch: ['Çömel / alçal', 'ControlLeft'],
   rollLeft: ['Sola yat', 'KeyQ'], rollRight: ['Sağa yat', 'KeyE'], use: ['Araca bin / in', 'KeyF'], reload: ['Şarjör değiştir', 'KeyR'],
-  flare: ['Flare at', 'KeyX'], gear: ['İniş takımı', 'KeyG'], lock: ['Hedef değiştir', 'KeyT'], view: ['Kamera değiştir', 'KeyV'], freeLook: ['Serbest bakış', 'AltLeft'],
+  flare: ['Flare at', 'KeyX'], gear: ['İniş takımı', 'KeyG'], lock: ['Hedef değiştir', 'KeyT'], view: ['Kamera değiştir (yaya: birinci şahıs)', 'KeyV'], mark: ['Baktığın yeri işaretle', 'KeyN'], freeLook: ['Serbest bakış', 'AltLeft'],
   tablet: ['Tablet', 'Tab'], map: ['Harita', 'KeyM'], build: ['İnşaat', 'KeyB'], chat: ['Sohbet', 'Enter'], brake: ['Fren', 'KeyZ'],
 };
 

@@ -1,12 +1,12 @@
 // Sahada kullanılan sağlam tablet: kasa, dok, durum çubuğu ve uygulama yaşam döngüsü.
 import { h, icon, setText, setAttr, show, toggle, money, signed, button, isOff } from './dom.js';
 import { hourOf } from '../../../shared/terrain.js';
-import base from './apps/base.js'; import build from './apps/build.js'; import edit from './apps/edit.js'; import army from './apps/army.js'; import invest from './apps/invest.js'; import jobs from './apps/jobs.js';
+import base from './apps/base.js'; import build from './apps/build.js'; import edit from './apps/edit.js'; import army from './apps/army.js'; import invest from './apps/invest.js'; import jobs from './apps/jobs.js'; import gov from './apps/gov.js';
 import diplo from './apps/diplo.js'; import map from './apps/map.js'; import rank from './apps/rank.js'; import news from './apps/news.js';
 import settingsApp from './apps/settings.js'; import profile from './apps/profile.js'; import help from './apps/help.js';
 
-const APPS = [base, build, edit, army, jobs, invest, diplo, map, rank, news, settingsApp, profile, help], KEYS = ['me', 'you', 'nation', 'nations', 'relations', 'market', 'raids', 'army', 'site', 'contacts', 'news', 'players', 'weather'];
-const ALIAS = { us: 'base', home: 'base', insaat: 'build', duzenleme: 'edit', construction: 'build', ordu: 'army', units: 'army', market: 'invest', stocks: 'invest', economy: 'invest', diplomacy: 'diplo', harita: 'map', world: 'map', ranking: 'rank', haberler: 'news', ayarlar: 'settings', options: 'settings', profil: 'profile', account: 'profile', yardim: 'help' };
+const APPS = [base, build, edit, gov, army, jobs, invest, diplo, map, rank, news, settingsApp, profile, help], KEYS = ['me', 'you', 'nation', 'nations', 'relations', 'market', 'raids', 'army', 'site', 'marks', 'contacts', 'news', 'players', 'weather'];
+const ALIAS = { us: 'base', home: 'base', insaat: 'build', duzenleme: 'edit', yonetici: 'gov', governors: 'gov', construction: 'build', ordu: 'army', units: 'army', market: 'invest', stocks: 'invest', economy: 'invest', diplomacy: 'diplo', harita: 'map', world: 'map', ranking: 'rank', haberler: 'news', ayarlar: 'settings', options: 'settings', profil: 'profile', account: 'profile', yardim: 'help' };
 const WEATHER = { clear: 'Açık', cloudy: 'Bulutlu', rain: 'Yağmur', storm: 'Fırtına' };
 
 export function createTablet({ root, ctx }) {
@@ -33,7 +33,7 @@ export function createTablet({ root, ctx }) {
   function status() {
     const me = store.me; if (!me) return; setText(sMoney, money(me.money)); setText(sInc, `${signed(me.income)}/dk`); const p = me.power || { prod: 0, use: 0, ratio: 1 }; setText(sPow, `Enerji ${Math.round(p.use)}/${Math.round(p.prod)}`); toggle(sPow, 'low', p.ratio < 1);
     const hh = hourOf(net.time()), H = Math.floor(hh); setText(sClock, `${String(H).padStart(2, '0')}:${String(Math.floor((hh - H) * 60)).padStart(2, '0')} ${WEATHER[store.weather?.type] || ''}`); setText(sNet, net.connected ? `${Math.round(net.rtt || 0)} ms` : 'Bağlantı yok'); toggle(sNet, 'low', !net.connected);
-    let off = 0; for (const r of store.relations) { const o = r[1].offer; if (o && o.from !== store.nationId && r[0].split(':').includes(String(store.nationId))) off++; } badge('diplo', off); badge('army', store.raids.filter((r) => r.to === store.nationId).length); const m = store.mine(); badge('base', (m?.buildings || []).filter((b) => b.hp < b.maxHp * 0.6).length);
+    let off = 0; for (const r of store.relations) { const o = r[1].offer; if (o && o.from !== store.nationId && r[0].split(':').includes(String(store.nationId))) off++; } badge('diplo', off); badge('army', store.raids.filter((r) => r.to === store.nationId && r.kind === 'raid').length); badge('gov', store.islands().filter((n) => n.id !== store.nationId && !store.me?.islands?.find((x) => x.id === n.id)?.gov).length); const m = store.mine(); badge('base', (m?.buildings || []).filter((b) => b.hp < b.maxHp * 0.6).length);
   }
   function badge(id, n) { const b = dockBtn[id].lastChild; show(b, n > 0); if (n) setText(b, n); }
 

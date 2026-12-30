@@ -9,6 +9,7 @@ import { isActive, isOnline, activeBuilding, buildingMaxHp, relStatus, relKey, r
 import { stockBuy, stockSell, bondBuy, payBonds, stepMarket } from './market.js';
 import { diploAct, stepDiplomacy, DIPLO_OPS, banner, withStatus, makePeace } from './diplomacy.js';
 import { progress, stepEarnings, trade, skipMission } from './missions.js';
+import { govSet, govMoney, govFire, stepGovernor } from './governor.js';
 import { developAI, aiNationName, AI_INCOME_MUL, aiMoneyCap } from './ai/nationAI.js';
 
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
@@ -19,7 +20,7 @@ export const MAX_AMOUNT = 1e9, OFFLINE_RATIO = 0.25, OFFLINE_MAX = 8 * 3600;
 /** Üretim binası başına stok sınırı (bina seviyesi artırır) */
 export const STOCK_CAP = { rifleman: 40, jeep: 16, apc: 12, tank: 12, patrol: 8, landing: 6, destroyer: 4, heli: 6, fighter: 8, bomber: 6 };
 const ISLAND_ACTS = new Set(['build', 'fill', 'upgrade', 'move', 'sell', 'repair']);
-const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'recallRaid', 'frontSend', 'frontRecall', 'watch', 'sail']);
+const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'aid', 'recallRaid', 'frontSend', 'frontRecall', 'watch', 'sail']);
 
 // ---------- Küçük yardımcılar ----------
 export function addMoney(world, n, amount) {
@@ -152,6 +153,12 @@ const ACTS = {
     if (n.weapons.includes(id)) return err('Bu silaha zaten sahipsin'); if (hqLevel(n) < w.hq) return err(`Karargâh seviye ${w.hq} gerekli`);
     if (!spend(n, w.cost)) return NO_MONEY(w.cost); n.weapons.push(id); changed(world, n); return ok({ cost: w.cost });
   },
+  govSet: (world, n, g) => govSet(world, n, g), govMoney: (world, n, g) => govMoney(world, n, g), govFire: (world, n, g) => govFire(world, n, g),
+  /** Haritadaki işareti çevrimiçi müttefiklere duyurur; sunucuda saklanmaz */
+  mark(world, n, { x, z }) {
+    if (![x, z].every((v) => Number.isFinite(v) && Math.abs(v) <= 3e4)) return err('Geçersiz yer'); let c = 0;
+    for (const s of world.sessions.values()) if (s.nationId !== n.id && relStatus(world, n.id, s.nationId) === 'ally') { s.send({ t: 'mark', from: n.id, name: world.sessions.get(n.accountId)?.name || n.name, color: n.color, x: Math.round(x), z: Math.round(z) }); c++; } return ok({ seen: c });
+  },
   trade: (world, n, g) => trade(world, n, g), skipMission: (world, n, g) => skipMission(world, n, g),
   stockBuy(world, n, { sym, qty }) { if (!own(STOCKS, sym)) return err('Bilinmeyen hisse'); if (!posInt(qty, 100000)) return err(BAD_AMOUNT); return money(world, n, stockBuy(world, n, sym, qty)); },
   stockSell(world, n, { sym, qty }) { if (!own(STOCKS, sym)) return err('Bilinmeyen hisse'); if (!posInt(qty, 100000)) return err(BAD_AMOUNT); return money(world, n, stockSell(world, n, sym, qty)); },
@@ -186,14 +193,14 @@ const intelOf = (world, n, o) => { const b = {}; for (const x of o.buildings) b[
 
 /** Sim'e gidecek değişkenlerin biçimini denetler. */
 function cleanSimArgs(world, n, a, g, session) {
-  if (a !== 'raid' && a !== 'recallRaid' && !session) return { err: 'Bu işlem yalnız oyuncular içindir' };
+  if (a !== 'raid' && a !== 'aid' && a !== 'recallRaid' && !session) return { err: 'Bu işlem yalnız oyuncular içindir' };
   if (a === 'spawnVehicle') return own(UNITS, g.type) && UNITS[g.type].from && g.type !== 'rifleman' ? { args: { type: g.type } } : { err: 'Bilinmeyen araç' };
   if (a === 'enter' || a === 'recallRaid') return Number.isSafeInteger(g.id) ? { args: { id: g.id } } : { err: 'Geçersiz hedef' };
   if (a === 'deploy') return g.where === 'ally' ? (Number.isSafeInteger(g.to) ? { args: { where: 'ally', to: g.to } } : { err: 'Geçersiz bölge' }) : g.where === 'front' || g.where === 'home' ? { args: { where: g.where } } : { err: 'Geçersiz bölge' };
   if (a === 'frontSend') return posInt(g.count, 100) ? { args: { count: g.count } } : { err: BAD_AMOUNT };
   if (a === 'sail') return Number.isSafeInteger(g.to) && world.nations.has(g.to) && g.to !== n.id ? { args: { to: g.to } } : { err: 'Böyle bir ada yok' };
   if (a === 'watch') return { args: Number.isSafeInteger(g.raid) && g.raid > 0 ? { raid: g.raid, ride: g.ride === true } : g.front === true ? { front: true } : {} };
-  if (a !== 'raid') return { args: {} };
+  if (a !== 'raid' && a !== 'aid') return { args: {} };
   if (!Number.isSafeInteger(g.to) || !world.nations.has(g.to) || g.to === n.id) return { err: 'Böyle bir devlet yok' };
   if (!g.units || typeof g.units !== 'object' || Array.isArray(g.units)) return { err: 'Birlik seçilmedi' };
   const units = {}; for (const t of Object.keys(g.units).slice(0, 20)) {
@@ -244,7 +251,7 @@ export function buildingDestroyed(world, n, b, attackerId) {
 export function conquer(world, by, n, hq) {
   const was = rootOf(world, n), human = !n.owner && !n.isAI; if (human && !CONQUER_PLAYERS) return false;
   if (islandsOf(world, by).length > COLONY_MAX) { banner(world, by, 'Ada sınırına ulaştın', `En çok ${COLONY_MAX} ada alabilirsin; bu kez yalnız ganimet var.`, 'info'); return false; }
-  const slot = human ? freeSlot(world) : -1; if (human && slot < 0) return false; const name = n.name, loot = n.owner ? 0 : Math.floor(n.money * LOOT_RATIO), lv = hq.level;
+  const slot = human ? freeSlot(world) : -1; if (human && slot < 0) return false; const name = n.name, loot = n.owner ? Math.floor(n.gov?.purse || 0) : Math.floor(n.money * LOOT_RATIO), lv = hq.level;
   world.simApi?.islandLost?.(world, n.id); // yoldaki baskınlar, garnizon ve cephe birliği kapanır
   let c = n;
   if (human) {
@@ -254,7 +261,7 @@ export function conquer(world, by, n, hq) {
   } else if (!n.owner) { // yapay zekâ devleti: ilişkileri silinir
     for (const [k, r] of [...world.relations]) { const [p, q] = k.split(':').map(Number); if (p !== n.id && q !== n.id) continue; world.relations.delete(k); world.dirtyRel = true; world.out.all({ t: 'rel', k, r: { ...r, status: 'peace', warAt: 0, by: 0, offer: null } }); }
   }
-  Object.assign(c, { owner: by.id, isAI: false, personality: null, accountId: null, brain: undefined, money: 0, score: 0, units: {}, stocks: {}, bonds: [], intel: {}, research: { land: 0, sea: 0, air: 0 }, weapons: ['rifle'], stats: { kills: 0, deaths: 0, wins: 0, losses: 0 }, color: by.color, emblem: by.emblem });
+  Object.assign(c, { owner: by.id, isAI: false, personality: null, accountId: null, brain: undefined, gov: undefined, money: 0, score: 0, units: {}, stocks: {}, bonds: [], intel: {}, research: { land: 0, sea: 0, air: 0 }, weapons: ['rifle'], stats: { kills: 0, deaths: 0, wins: 0, losses: 0 }, color: by.color, emblem: by.emblem });
   c.shieldUntil = world.time + DEFEAT_SHIELD; hq.hp = Math.round(hq.maxHp / 2); hq.doneAt = 0; economy(world, c); by.stats.wins++; if (loot) addMoney(world, by, loot); addScore(world, by, 400 + 200 * lv);
   for (const o of human ? [n, c] : [c]) { world.dirty.add(o.id); world.out.nation(o); world.out.nationNow?.(o); } world.dirty.add(by.id); world.out.me(by); if (was !== c) world.out.me(was);
   world.out.news(`${by.name}, ${name} adasını ele geçirdi${loot ? ` ve ${loot} $ ganimet aldı` : ''}!`, 'defeat', [by.id, was.id]);
@@ -266,7 +273,7 @@ export function conquer(world, by, n, hq) {
 /** Fethedilmiş adayı yapay zekâ geri alırsa ada bağımsız bir devlete döner */
 function liberate(world, n, hq, by) {
   const was = rootOf(world, n); world.simApi?.islandLost?.(world, n.id); const kinds = Object.keys(AI_PERSONALITIES), hue = NATION_COLORS[(n.id * 5 + 3) % NATION_COLORS.length];
-  Object.assign(n, { owner: 0, isAI: true, personality: kinds[n.id % kinds.length], money: START_MONEY, color: hue, shieldUntil: world.time + DEFEAT_SHIELD }); hq.hp = Math.round(hq.maxHp / 2); economy(world, n);
+  Object.assign(n, { owner: 0, isAI: true, personality: kinds[n.id % kinds.length], money: START_MONEY + Math.floor(n.gov?.purse || 0), gov: undefined, brain: undefined, color: hue, shieldUntil: world.time + DEFEAT_SHIELD }); hq.hp = Math.round(hq.maxHp / 2); economy(world, n);
   world.dirty.add(n.id); world.out.nation(n); world.out.me(was); world.out.news(`${n.name} adası ${was.name} yönetiminden çıktı ve bağımsız oldu.`, 'defeat', [was.id, n.id]); banner(world, was, 'Bir adan düştü', `${by ? by.name + ' kuvvetleri ' : ''}${n.name} adasını senden kopardı.`, 'defeat');
 }
 
@@ -294,7 +301,7 @@ export function stepRules(world, dt) {
       addScore(world, n, k * 3); progress(world, n, 'fill', k); world.out.nation(n); if (!n.fillQueue.length) banner(world, n, 'Doldurma tamamlandı', 'Yeni arazin inşaata hazır.', 'info');
     }
     if (economy(world, n)) { world.dirty.add(n.id); world.out.me(n); }
-    stepEarnings(world, n); const paid = payBonds(world, n); if (paid) { world.dirty.add(n.id); world.out.me(n); banner(world, n, 'Tahvil vadesi doldu', `Hesabına ${paid} $ yatırıldı.`, 'money'); }
+    if (n.gov) stepGovernor(world, n, el); stepEarnings(world, n); const paid = payBonds(world, n); if (paid) { world.dirty.add(n.id); world.out.me(n); banner(world, n, 'Tahvil vadesi doldu', `Hesabına ${paid} $ yatırıldı.`, 'money'); }
     if (!isOnline(world, n)) continue; // çevrimdışı gelir girişte hesaplanır
     if (!n.isAI) n.lastOnline = world.time;
     const gain = n.income / 60 * el, o = rootOf(world, n); if (n.isAI && n.money + gain > aiMoneyCap(n)) continue;

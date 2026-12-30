@@ -97,6 +97,11 @@ export function drawContact(ctx, type, x, y, s, color, yaw) {
 export function drawArrow(ctx, x, y, s, yaw, color = '#d6461f') {
   ctx.save(); ctx.translate(x, y); ctx.rotate(-yaw); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.72, s * 0.85); ctx.lineTo(0, s * 0.45); ctx.lineTo(-s * 0.72, s * 0.85); ctx.closePath(); ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill(); ctx.restore();
 }
+/** Harita işareti: ucu yeri gösteren iğne; n varsa numarası */
+export function drawMark(ctx, x, y, s, color, n) {
+  ctx.save(); ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - s * 0.72, y - s * 1.05); ctx.arc(x, y - s * 1.5, s * 0.85, Math.PI * 0.82, Math.PI * 2.18); ctx.closePath(); ctx.strokeStyle = 'rgba(6,24,31,.9)'; ctx.lineWidth = 2.4; ctx.stroke(); ctx.fillStyle = color; ctx.fill();
+  if (n) { ctx.fillStyle = '#08222b'; ctx.font = `700 ${Math.round(s * 1.35)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(n), x, y - s * 1.45); } else { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y - s * 1.5, s * 0.34, 0, 7); ctx.fill(); } ctx.restore();
+}
 /** Tuvali CSS boyutuna eşler; [ctx,w,h] döner */
 export function fit(cv, max = 2) {
   const w = cv.clientWidth, hh = cv.clientHeight, d = Math.min(max, devicePixelRatio || 1); if (cv.width !== Math.round(w * d) || cv.height !== Math.round(hh * d)) { cv.width = Math.round(w * d); cv.height = Math.round(hh * d); }
