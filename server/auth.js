@@ -21,7 +21,7 @@ export function createLimiter(max, windowSec) {
   };
 }
 
-export function createAuth({ world, db, onLogout = () => {}, limits = {} }) {
+export function createAuth({ world, db, bans = null, onLogout = () => {}, limits = {} }) {
   const badLogin = createLimiter(limits.badLogin ?? 10, 60), logins = createLimiter(limits.login ?? 60, 60), registers = createLimiter(limits.register ?? 12, 600);
   const issue = (id) => {
     const t = randomBytes(32).toString('base64url'), now = Date.now() / 1000;
@@ -41,7 +41,7 @@ export function createAuth({ world, db, onLogout = () => {}, limits = {} }) {
       if (nationNameTaken(world, nation)) throw fail(409, 'Bu devlet adı kullanılıyor, başka bir ad seç.');
       if (freeSlot(world) < 0) throw fail(503, 'Dünya dolu, yeni ada kalmadı.');
     };
-    check();
+    check(); const no = bans?.check(0, ip); if (no) throw fail(403, no);
     if (registers.blocked(ip)) throw fail(429, 'Çok fazla hesap açıldı. Birkaç dakika sonra yeniden dene.');
     registers.hit(ip);
     const salt = randomBytes(16), hash = await derive(pw, salt);
@@ -69,6 +69,7 @@ export function createAuth({ world, db, onLogout = () => {}, limits = {} }) {
     const h = await derive(pw, acc ? Buffer.from(acc.salt) : DUMMY_SALT);
     const good = timingSafeEqual(h, acc ? Buffer.from(acc.hash) : DUMMY_HASH) && !!acc;
     if (!good) throw fail(401, 'Kullanıcı adı ya da şifre yanlış.');
+    const no = bans?.check(acc.id, ip); if (no) throw fail(403, no); // yalnız doğru şifreyle söylenir
     badLogin.clear(k); db.touchLogin(acc.id, Date.now() / 1000);
     return { token: issue(acc.id), name: acc.name };
   }

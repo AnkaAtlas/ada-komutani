@@ -41,8 +41,8 @@ Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
 Hesaplar ve devletler `data/ada.db` içindedir. Yedek almak için sunucuyu kapatıp `data` klasörünü kopyala. **Bu klasörü silersen hesaplar gider.**
 
 ## Yönetim paneli
-Tablet > **Yönetim**. Açılması için sunucu bilgisayarında `data/yonetim.txt` dosyasına bir şifre yaz (ya da `ADA_YONETIM` değişkenini ver); dosya yoksa panel kapalıdır ve `data/` depoya yüklenmez.
-Panelden oyuncuya para verilir ya da alınır, oyuncu çıkarılır, duyuru yapılır, hava değiştirilir, savaşlar bitirilir, yedek alınır ve **bütün oyun sıfırlanır**.
+Tablet > **Yönetim**. Şifre, sunucu açılınca komut penceresine yazılır. Tek kullanımlıktır: her girişten sonra ve sunucu her açıldığında yenisi üretilir. Dosyaya kaydedilmez, oyunculara gönderilmez.
+Panelden oyuncuya para verilir ya da alınır, oyuncu çıkarılır ya da yasaklanır (1 saat, 1 gün, 1 hafta, süresiz; istenirse cihazı da), duyuru yapılır, hava değiştirilir, savaşlar bitirilir, yedek alınır ve **bütün oyun sıfırlanır**.
 Sıfırlamadan önce `data/yedek/` klasörüne kendiliğinden yedek alınır. Geri dönmek için sunucuyu kapat, `data/ada.db` yerine yedek dosyayı koy (varsa `ada.db-wal` ve `ada.db-shm` dosyalarını kaldır) ve yeniden başlat.
 
 ## Geliştirme

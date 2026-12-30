@@ -1,7 +1,5 @@
-// Yönetim paneli: şifreyle açılır. Şifre koda yazılmaz; ADA_YONETIM değişkeninden ya da <veri klasörü>/yonetim.txt dosyasından okunur.
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Yönetim paneli: tek kullanımlık şifreyle açılır. Şifre sunucu açılırken ve her girişten sonra yenilenir, yalnız sunucu penceresine yazılır; dosyaya ya da istemciye gitmez.
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { createLimiter } from './auth.js';
 import { createWorld, islandsOf } from './world.js';
 import { initMarket } from './market.js';
@@ -11,7 +9,8 @@ import { resetAI } from './ai/nationAI.js';
 
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e }), sum = (s) => createHash('sha256').update(s.normalize('NFKC')).digest();
 const WEATHER = ['clear', 'cloudy', 'rain', 'storm'];
-const passOf = (dir) => { if (process.env.ADA_YONETIM) return process.env.ADA_YONETIM.trim(); try { return readFileSync(join(dir, 'yonetim.txt'), 'utf8').replace(/^\uFEFF/, '').trim(); } catch { return ''; } };
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'; // karışan harfler yok: i l o 0 1
+const newPass = () => { const c = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); return `${c.slice(0, 4)}-${c.slice(4)}`; }, plain = (p) => p.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** Dünyayı yerinde sıfırlar: aynı world nesnesi sürer, içi yenilenir. keep: [{accountId, name, color, emblem}] yeniden kurulacak oyuncu devletleri */
 export function resetWorld(world, keep = []) {
@@ -20,18 +19,27 @@ export function resetWorld(world, keep = []) {
   for (const k of keep) createNation(world, { ...k, isAI: false, personality: null }); ensureAICount(world);
 }
 
-export function createAdmin({ world, db, dataDir, net, log = console.log }) {
+/** tell(şifre, girenAd|null): yeni şifreyi sunucu penceresine yazar */
+export function createAdmin({ world, db, net, bans, tell, log = console.log }) {
+  let pass = newPass(); const show = () => tell(pass, null);
   const bad = createLimiter(5, 300), badAll = createLimiter(30, 300);
   const main = (id) => { const n = Number.isSafeInteger(id) ? world.nations.get(id) : null; return n && !n.owner ? n : null; };
   const state = () => ({
     players: db.accounts().map((a) => { const n = [...world.nations.values()].find((x) => x.accountId === a.id); return { id: a.id, name: a.name, online: world.sessions.has(a.id), nation: n?.id || 0, title: n?.name || '', money: Math.round(n?.money || 0), islands: n ? islandsOf(world, n).length : 0 }; }),
-    nations: world.nations.size, wars: [...world.relations.values()].filter((r) => r.status === 'war').length, weather: world.weather.type, upMin: Math.round((world.time - (world.startedAt || world.time)) / 60), ms: Math.round((world.perf?.ms || 0) * 10) / 10, backups: db.backups().slice(0, 5),
+    nations: world.nations.size, wars: [...world.relations.values()].filter((r) => r.status === 'war').length, weather: world.weather.type, upMin: Math.round((world.time - (world.startedAt || world.time)) / 60), ms: Math.round((world.perf?.ms || 0) * 10) / 10, backups: db.backups().slice(0, 5), bans: bans.list(),
   });
   const OPS = {
     state: () => ok(state()),
     /** amount eksi olabilir */
     money(s, { nation, amount }) { const n = main(nation); if (!n || n.isAI) return err('Oyuncu bulunamadı'); if (!Number.isSafeInteger(amount) || !amount || Math.abs(amount) > MAX_AMOUNT) return err('Geçersiz miktar'); addMoney(world, n, amount); banner(world, n, amount > 0 ? 'Yönetimden para geldi' : 'Yönetim para aldı', `${Math.abs(amount)} $`, 'money'); return ok(state()); },
     kick(s, { account }) { const t = world.sessions.get(account); if (!t) return err('Oyuncu çevrimiçi değil'); if (t === s) return err('Kendini atamazsın'); net.kick(account, 'Yönetici seni oyundan çıkardı.'); return ok(state()); },
+    /** Oyuncuyu çıkarır ve girişini engeller. hours 0: süresiz ; device: son kullandığı cihaz da engellenir */
+    ban(s, { account, hours, reason, device }) {
+      const a = Number.isSafeInteger(account) ? db.accountById(account) : null; if (!a) return err('Oyuncu bulunamadı'); if (a.id === s.accountId) return err('Kendini yasaklayamazsın'); if (!Number.isSafeInteger(hours) || hours < 0 || hours > 24 * 365) return err('Geçersiz süre');
+      const why = typeof reason === 'string' ? reason.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 100) : ''; let ip = device === true ? bans.ipOf(a.id) : ''; if (ip && ip === bans.ipOf(s.accountId)) ip = ''; // yöneticinin kendi cihazı
+      const text = bans.add({ id: a.id, name: a.name, hours, reason: why, ip }); net.kick(a.id, text); if (ip) net.kickIp(ip, 'Bu cihaz yasaklandı.'); return ok({ ...state(), device: !!ip });
+    },
+    unban(s, { account }) { return Number.isSafeInteger(account) && bans.remove(account) ? ok(state()) : err('Yasak bulunamadı'); },
     say(s, { text }) { if (typeof text !== 'string') return err('Duyuru boş'); const t = text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 160); if (!t) return err('Duyuru boş'); world.out.all({ t: 'banner', title: 'Duyuru', text: t, kind: 'info' }); return ok(); },
     weather(s, { type }) { if (!WEATHER.includes(type)) return err('Bilinmeyen hava'); world.weather = { type, wind: world.weather.wind, until: world.time + 600 }; world.out.all({ t: 'weather', weather: world.weather }); return ok(state()); },
     peace() { let k = 0; for (const [key, r] of [...world.relations]) { if (r.status !== 'war') continue; const [a, b] = key.split(':').map((i) => world.nations.get(+i)); if (a && b) { makePeace(world, a, b); k++; } } return ok({ ...state(), ended: k }); },
@@ -48,10 +56,11 @@ export function createAdmin({ world, db, dataDir, net, log = console.log }) {
     },
   };
   return {
+    show,
     handle(s, args) {
       const g = args && typeof args === 'object' && !Array.isArray(args) ? args : {}; if (g.op === 'login') {
-        const real = passOf(dataDir); if (!real) return err('Yönetim şifresi ayarlanmamış. Sunucu bilgisayarında data/yonetim.txt dosyasına bir şifre yaz'); if (bad.blocked(s.accountId) || badAll.blocked('*')) return err('Çok fazla yanlış deneme. Birkaç dakika bekle');
-        if (typeof g.pass !== 'string' || !timingSafeEqual(sum(g.pass.slice(0, 200)), sum(real))) { bad.hit(s.accountId); badAll.hit('*'); return err('Şifre yanlış'); } bad.clear(s.accountId); s.admin = true; return ok(state());
+        if (bad.blocked(s.accountId) || badAll.blocked('*')) return err('Çok fazla yanlış deneme. Birkaç dakika bekle');
+        if (typeof g.pass !== 'string' || !timingSafeEqual(sum(plain(g.pass.slice(0, 200))), sum(plain(pass)))) { bad.hit(s.accountId); badAll.hit('*'); return err('Şifre yanlış. Geçerli şifre sunucu penceresinde yazar'); } bad.clear(s.accountId); s.admin = true; pass = newPass(); tell(pass, s.name); return ok(state());
       }
       if (!s.admin) return err('Önce yönetim şifresini gir'); if (!Object.hasOwn(OPS, g.op)) return err('Bilinmeyen işlem');
       try { return OPS[g.op](s, g); } catch (e) { console.error('[yönetim]', g.op, e); return err('İşlem yapılamadı'); }

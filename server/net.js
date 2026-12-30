@@ -5,6 +5,7 @@ import { relStatus, isOnline, rootOf, islandsOf } from './world.js';
 import { act, settleOffline } from './rules.js';
 import { banner } from './diplomacy.js';
 import { govView } from './governor.js';
+import { cleanIp } from './bans.js';
 import { tokenHash } from './auth.js';
 
 const NEWS_MAX = 80, CHAT_MAX = 80, CHAT_LEN = 200, AUTH_WAIT = 8000;
@@ -48,7 +49,7 @@ export const mine = (n) => ({
   score: n.score, reputation: Math.round(n.reputation), shieldUntil: n.shieldUntil, stats: n.stats, intel: n.intel, missions: n.missions || [], trades: n.trades || [],
 });
 
-export function createNetServer({ world, sim, auth, log = console.error }) {
+export function createNetServer({ world, sim, auth, bans = null, log = console.error }) {
   const nationDirty = new Set(), meDirty = new Set(), lastNation = new Map(), lastSummary = new Map(); let sumAt = 0, errs = 0;
   world.news ||= []; world.chat ||= []; let admin = null;
   const guard = (what, f) => { try { return f(); } catch (e) { if (errs++ < 200) log(`[${what}]`, e); return undefined; } };
@@ -109,7 +110,7 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
     if (gain > 0 && away > 60) banner(world, n, 'Hoş geldin komutan', `Sen yokken (${away >= 3600 ? (away / 3600).toFixed(1).replace('.', ',') + ' saat' : Math.round(away / 60) + ' dk'}) üssün ${gain} $ kazandı.`, 'money');
     return s;
   }
-  const deny = (ws, err) => { ws.send(JSON.stringify({ t: 'denied', err }), () => {}); ws.close(4003, 'denied'); return null; };
+  const deny = (ws, err, ban = false) => { ws.send(JSON.stringify({ t: 'denied', err, ban }), () => {}); ws.close(4003, 'denied'); return null; };
 
   function chat(s, m) {
     if (typeof m.text !== 'string' || (m.ch !== 'all' && m.ch !== 'ally')) return; const text = m.text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, CHAT_LEN); if (!text) return;
@@ -127,7 +128,8 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
       const r = m.a === 'admin' ? (admin ? admin.handle(s, m.args) : { ok: false, err: 'Yönetim kapalı' }) : act(world, world.nations.get(s.nationId), m.a, m.args, s); s.send({ t: 'res', id, ok: !!r.ok, err: r.err, data: r.data });
     }
   }
-  function onConnection(ws) {
+  function onConnection(ws, req) {
+    const ip = req?.socket?.remoteAddress || '';
     let s = null, dropped = 0; const flow = bucket(160, 320); ws.alive = true;
     const timer = setTimeout(() => { if (!s) ws.terminate(); }, AUTH_WAIT);
     ws.on('pong', () => { ws.alive = true; }); ws.on('error', () => {}); ws.on('close', () => { clearTimeout(timer); if (s) guard('kapanış', () => leave(s)); });
@@ -135,12 +137,13 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
       if (ws.readyState !== 1) return; if (!flow()) { if (++dropped > 3000) ws.terminate(); return; }
       let m; try { m = bin ? null : JSON.parse(buf.toString()); } catch { return; } if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
       if (s) { if (world.sessions.get(s.accountId) === s) guard('ileti ' + m.t.slice(0, 12), () => onMessage(s, m)); return; }
-      if (m.t !== 'auth') return; const acc = auth.verify(m.token); if (!acc) return deny(ws, 'Oturum geçersiz.'); clearTimeout(timer); s = guard('giriş', () => join(ws, acc, m.token)) || null; if (!s) ws.close();
+      if (m.t !== 'auth') return; const acc = auth.verify(m.token); if (!acc) return deny(ws, 'Oturum geçersiz.'); const no = bans?.check(acc.id, ip); if (no) return deny(ws, no, true); bans?.seen(acc.id, ip); ws.ip = cleanIp(ip); clearTimeout(timer); s = guard('giriş', () => join(ws, acc, m.token)) || null; if (!s) ws.close();
     });
   }
   return {
     onConnection, flush, snapshots, setAdmin(a) { admin = a; },
     kick(id, why) { const s = world.sessions.get(id); if (!s) return; s.send({ t: 'kicked', err: why }); leave(s); s.ws.close(4001, 'kicked'); },
+    kickIp(ip, why) { for (const s of [...world.sessions.values()]) if (s.ws.ip === ip) this.kick(s.accountId, why); },
     /** Oyun sıfırlanırken herkesi çıkarır ve yayın önbelleklerini boşaltır */
     reset(accounts) { for (const s of [...world.sessions.values()]) { s.send({ t: 'reset', accounts }); leave(s); s.ws.close(4010, 'reset'); } nationDirty.clear(); meDirty.clear(); lastNation.clear(); lastSummary.clear(); },
     dropToken(th) { for (const s of [...world.sessions.values()]) if (s.tokenHash === th) { leave(s); s.ws.close(4000, 'logout'); } }, closeAll() { for (const s of [...world.sessions.values()]) { leave(s); s.ws.terminate(); } } };

@@ -90,7 +90,7 @@ export function openDb(dataDir) {
     backup() { const dir = join(dataDir, 'yedek'); mkdirSync(dir, { recursive: true }); const d = new Date(), p = (v, n = 2) => String(v).padStart(n, '0'), name = `ada-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}.db`; db.prepare('VACUUM INTO ?').run(join(dir, name)); return name; },
     backups() { try { return readdirSync(join(dataDir, 'yedek')).filter((f) => /^ada-.*\.db$/.test(f)).sort().reverse(); } catch { return []; } },
     /** Eski dünyayı siler, verilen dünyayı yazar; ikisi tek işlemdir */
-    wipe(world, accounts = false) { tx(() => { db.exec('DELETE FROM nations; DELETE FROM relations; DELETE FROM meta;'); if (accounts) db.exec('DELETE FROM sessions; DELETE FROM accounts;'); for (const n of world.nations.values()) putNation(n); for (const [k, r] of world.relations) q.relPut.run(k, JSON.stringify(r)); saveMeta(world); }); world.dirty.clear(); world.dirtyRel = false; },
+    wipe(world, accounts = false) { tx(() => { db.exec('DELETE FROM nations; DELETE FROM relations; DELETE FROM meta;'); if (accounts) db.exec("DELETE FROM sessions; DELETE FROM accounts; DELETE FROM bans WHERE kind='acc'"); for (const n of world.nations.values()) putNation(n); for (const [k, r] of world.relations) q.relPut.run(k, JSON.stringify(r)); saveMeta(world); }); world.dirty.clear(); world.dirtyRel = false; },
     close() { if (!closed) { closed = true; db.close(); } },
   };
 }

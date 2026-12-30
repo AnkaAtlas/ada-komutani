@@ -11,6 +11,7 @@ import { createWorld } from './world.js';
 import { openDb } from './db.js';
 import { createAuth } from './auth.js';
 import { createAdmin } from './admin.js';
+import { createBans } from './bans.js';
 import { createNetServer } from './net.js';
 import { stepRules, ensureAICount, STOCK_CAP } from './rules.js';
 import { initMarket } from './market.js';
@@ -51,12 +52,12 @@ function unitsAfield(world) {
 }
 
 /** sim: test için sahte benzetim verilebilir; verilmezse gerçek server/sim/sim.js kullanılır. */
-export async function startServer({ port = 3000, dataDir = join(ROOT, 'data'), quiet = false, sim = null, distDir = join(ROOT, 'client', 'dist'), limits, host = '0.0.0.0' } = {}) {
+export async function startServer({ port = 3000, dataDir = join(ROOT, 'data'), quiet = false, sim = null, distDir = join(ROOT, 'client', 'dist'), limits, host = '0.0.0.0', tellPass = null } = {}) {
   sim ||= await import('./sim/sim.js');
   const world = createWorld(), db = openDb(dataDir); let net, timer = 0, closing = null; const http = createServer();
   try {
     db.load(world); world.simApi = sim; world.startedAt = world.time;
-    const auth = createAuth({ world, db, limits, onLogout: (th) => net.dropToken(th) }); net = createNetServer({ world, sim, auth }); net.setAdmin(createAdmin({ world, db, dataDir, net, log: quiet ? () => {} : console.log })); initMarket(world); ensureAICount(world); db.save(world);
+    const bans = createBans(db), auth = createAuth({ world, db, bans, limits, onLogout: (th) => net.dropToken(th) }); net = createNetServer({ world, sim, auth, bans }); const admin = createAdmin({ world, db, net, bans, log: quiet ? () => {} : console.log, tell: tellPass || (quiet ? () => {} : (p, who) => console.log(`${who ? `\n[yönetim] ${who} panele girdi, eski şifre artık geçmez.` : '  Yönetim paneli : Tablet > Yönetim'}\n  Yeni yönetim şifresi: ${p}   (tek kullanımlık, yalnız bu pencerede görünür)\n`)) }); net.setAdmin(admin); initMarket(world); ensureAICount(world); db.save(world);
     const files = createStatic(resolve(distDir));
     http.on('request', (req, res) => {
       const path = (req.url || '/').split('?')[0]; if (path.startsWith('/api/')) return void auth.handle(req, res, path);
@@ -64,7 +65,7 @@ export async function startServer({ port = 3000, dataDir = join(ROOT, 'data'), q
     });
     http.requestTimeout = 30000; http.headersTimeout = 15000;
     const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 16 * 1024 }); wss.on('connection', net.onConnection);
-    http.on('upgrade', (req, sock, head) => { sock.on('error', () => {}); if ((req.url || '').split('?')[0] !== '/ws' || closing) return sock.destroy(); wss.handleUpgrade(req, sock, head, (ws) => wss.emit('connection', ws)); });
+    http.on('upgrade', (req, sock, head) => { sock.on('error', () => {}); if ((req.url || '').split('?')[0] !== '/ws' || closing) return sock.destroy(); wss.handleUpgrade(req, sock, head, (ws) => wss.emit('connection', ws, req)); });
     await new Promise((ok, no) => { http.once('error', no); http.listen(port, host, () => { http.off('error', no); http.on('error', (e) => console.error('[http]', e)); ok(); }); });
 
     // ---------- Döngü: dünya saati duvar saatini 1/20 sn adımlarla izler ----------
@@ -96,6 +97,7 @@ export async function startServer({ port = 3000, dataDir = join(ROOT, 'data'), q
       console.log(`\nADA KOMUTANI çalışıyor (${world.nations.size} devlet, ${db.accountCount()} hesap)\n  Bu bilgisayar : http://localhost:${p}`);
       for (const a of lanAddresses()) console.log(`  Aynı Wi-Fi    : http://${a}:${p}`); console.log('  Kapatmak için Ctrl+C. İlerleme otomatik kaydedilir.\n');
     }
+    admin.show();
     return { port: http.address().port, close, world, db };
   } catch (e) { clearInterval(timer); http.close(); db.close(); throw e; }
 }

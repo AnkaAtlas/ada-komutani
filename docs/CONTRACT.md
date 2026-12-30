@@ -50,12 +50,13 @@ build{type,cx,cz,rot} fill{cells:[idx]} (build, fill, upgrade, move, sell, repai
 stockBuy{sym,qty} stockSell{sym,qty} bondBuy{kind,amount} (vade dolunca otomatik ödenir)
 ally{to} accept{from} reject{from} breakAlly{to} enemy{to} unenemy{to} war{to} peace{to} gift{to,amount} spy{to} setProfile{name,color,emblem}
 raid{to,units:{type:n}} aid{to,units:{type:n}} (kendi adana: `units`una yerleşir; ally/peace: onun stoğuna girer) pullBack{from} (kendi adandaki birlikler ana adaya) recallRaid{id} mark{x,z}
-govSet{id,name?,auto?,prio?,only?} (atar ya da ayarlar) govMoney{id,amount} (eksi: geri al) govFire{id}; admin{op:'login'|'state'|'money'|'kick'|'say'|'weather'|'peace'|'backup'|'reset', ...} (`server/admin.js`, önce şifre; yetki yalnız o oturumda); durum `me.islands[].gov` içinde: {name,purse,auto,prio,only,say,log,spent}
+govSet{id,name?,auto?,prio?,only?} (atar ya da ayarlar) govMoney{id,amount} (eksi: geri al) govFire{id}; admin{op:'login'|'state'|'money'|'kick'|'ban'|'unban'|'say'|'weather'|'peace'|'backup'|'reset', ...} (`server/admin.js`, önce şifre; yetki yalnız o oturumda); durum `me.islands[].gov` içinde: {name,purse,auto,prio,only,say,log,spent}
 spawnVehicle{type} (stoktan 1 düşer, oyuncu içine biner) storeVehicle{} (kendi üretim binasının 90 m yakınında, stoğa döner) enter{id} exit{} deploy{where:'front'|'home'|'ally',to?}
 Hepsi sunucuda doğrulanır; istemciye güvenilmez. Para/hasar yalnız sunucuda.
 
 ## Sunucu modülleri
-- `server/admin.js`: yönetim paneli ve `resetWorld(world, keep)`; world nesnesi aynı kalır, içi yenilenir. Yedek ve silme `db.backup()`, `db.wipe()`.
+- `server/bans.js`: hesap ve cihaz yasakları (`bans` tablosu); giriş, kayıt ve WebSocket bağlantısında denetlenir.
+- `server/admin.js`: yönetim paneli (tek kullanımlık şifre, `startServer({tellPass})`) ve `resetWorld(world, keep)`; world nesnesi aynı kalır, içi yenilenir. Yedek ve silme `db.backup()`, `db.wipe()`.
 - `server/governor.js`: ele geçirilen ada yöneticisi (`n.gov`); `stepGovernor` stepRules'tan çağrılır, işlemleri yöneticinin kasasıyla `act()` üzerinden yapar.
 - `server/rules.js`: `act(world, nation, a, args, session|null) -> {ok,err?,data?}` (sim işlemlerini sim'e yönlendirir; AI de bunu çağırır), `stepRules(world, dt)`, `createNation(world, {name,color,emblem,isAI,personality,accountId})`, `addMoney(world,nation,amount)`, `addScore(world,nation,amount)`, `repChange(world,nation,d)`, `buildingDestroyed(world, nation, building, attackerNationId)` (hq ise yenilgi: ganimet LOOT_RATIO, savaş biter, DEFEAT_SHIELD, karargâh yarı canla ayağa kalkar), `ensureAICount(world)`.
 - `server/ai/nationAI.js`: `stepNationAI(world, dt)` stratejik AI (inşa, büyüme, yatırım, diplomasi, savaş, baskın).
