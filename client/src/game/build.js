@@ -1,6 +1,6 @@
 // İnşaat ve denizi doldurma modu: üstten serbest kamera, önizleme, sürükleyerek kare seçimi.
-import { BUILDINGS, CELL, FILL_QUEUE_MAX, GRID, ISLAND_SPAN, fillCost } from '../../../shared/config.js';
-import { buildingPose, canFill, canMove, canPlace, cellIdx, countLand, footprintCells, footprintSize, inGrid, worldToCell } from '../../../shared/terrain.js';
+import { BUILDINGS, CELL, GRID, ISLAND_SPAN, fillCost } from '../../../shared/config.js';
+import { buildingPose, canFill, fillOrder, canMove, canPlace, cellIdx, countLand, footprintCells, footprintSize, inGrid, worldToCell } from '../../../shared/terrain.js';
 import { clamp } from '../../../shared/geom.js';
 
 export function createBuild({ engine, net, store, ui, audio, input, cam }) {
@@ -24,7 +24,7 @@ export function createBuild({ engine, net, store, ui, audio, input, cam }) {
 
   const pick = () => { const c = engine.renderer.domElement, r = c.getBoundingClientRect(), p = engine.pickGround((input.x - r.left) / r.width * 2 - 1, 1 - (input.y - r.top) / r.height * 2); return p && worldToCell(me(), p.x, p.z); };
   /** Sıra ile geçerli olanlar: her kare karaya ya da seçilmişe komşu olmalı */
-  function chain(list, base) { const n = me(), s = new Set(base); let more = true; const left = new Set(list.filter((i) => !s.has(i))); while (more) { more = false; for (const i of left) if (canFill(n, i, s)) { s.add(i); left.delete(i); more = true; } } return s; }
+  const chain = (list, base) => new Set([...base, ...fillOrder(me(), list, base)]);
   const cost = (k) => { const n = me(), l = (n.landCount || countLand(n.cells)) + (n.fillQueue?.length || 0); let c = 0; for (let i = 0; i < k; i++) c += fillCost(l + i); return c; };
 
   async function place() {
@@ -59,8 +59,8 @@ export function createBuild({ engine, net, store, ui, audio, input, cam }) {
     } else {
       if (B.drag && p) { const D = B.drag, l = [], x0 = Math.min(D.x, p[0]), x1 = Math.max(D.x, p[0]), z0 = Math.min(D.z, p[1]), z1 = Math.max(D.z, p[1]); for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (inGrid(x, z)) l.push(cellIdx(x, z)); if (D.add) B.sel = chain(l, D.base); else { const q = new Set(D.base); for (const i of l) q.delete(i); B.sel = chain([...q], []); } }
       else if (B.sel.size) { let bad = false; for (const i of B.sel) if (n.cells[i]) bad = true; if (bad) B.sel = chain([...B.sel].filter((i) => !n.cells[i]), []); }
-      hoverIdx = p && inGrid(...p) ? cellIdx(...p) : -1; const ok1 = hoverIdx >= 0 && !B.sel.has(hoverIdx) && canFill(n, hoverIdx, B.sel), show = [...B.sel]; if (ok1 && !B.drag) show.push(hoverIdx); const ct = cost(B.sel.size); I.count = B.sel.size; I.cost = ct; const full = B.sel.size + (n.fillQueue?.length || 0) >= FILL_QUEUE_MAX;
-      I.ok = ct <= money; I.err = ct > money ? 'Paran yetmiyor' : full && !B.sel.size ? 'Doldurma sırası dolu: bitmesini bekle' : null; engine.ghost.cells(n, show, I.ok ? '#ffd35a' : '#ff4a3a');
+      hoverIdx = p && inGrid(...p) ? cellIdx(...p) : -1; const ok1 = hoverIdx >= 0 && !B.sel.has(hoverIdx) && canFill(n, hoverIdx, B.sel), show = [...B.sel]; if (ok1 && !B.drag) show.push(hoverIdx); const ct = cost(B.sel.size); I.count = B.sel.size; I.cost = ct;
+      I.ok = ct <= money; I.err = ct > money ? 'Paran yetmiyor' : null; engine.ghost.cells(n, show, I.ok ? '#ffd35a' : '#ff4a3a');
     }
   };
   void GRID; return B;

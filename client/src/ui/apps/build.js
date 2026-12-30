@@ -1,5 +1,5 @@
 // İnşaat: kategoriler, maliyet, kilit nedeni, kuş bakışı ada planı, denizi doldurma.
-import { BUILDINGS, FILL_QUEUE_MAX, FILL_TIME, GRID, CELL, ISLAND_SPAN, fillCost } from '../../../../shared/config.js';
+import { BUILDINGS, FILL_TIME, GRID, CELL, ISLAND_SPAN, fillCost } from '../../../../shared/config.js';
 import { hqLevel, footprintCells, cellIdx } from '../../../../shared/terrain.js';
 import { h, bIcon, button, segmented, sync, setText, setOff, show, toggle, money, signed, dur } from '../dom.js';
 import { siteBar } from './base.js';
@@ -40,7 +40,7 @@ export default {
     function refresh() {
       const n = store.site(), me = store.me; if (!n || !me || !n.buildings) return; bar.paint(); const L = types.filter((t) => cat === 'all' || BUILDINGS[t].cat === cat).sort((a, b) => BUILDINGS[a].hq - BUILDINGS[b].hq || BUILDINGS[a].cost - BUILDINGS[b].cost);
       sync(list, L, (t) => t, row, (e, t) => { const k = lockReason(n, me, t), have = n.buildings.filter((b) => b.type === t).length; setText(e.r.cnt, `${have}/${BUILDINGS[t].max}`); setText(e.r.why, k?.why || ''); show(e.r.why, !!k); setOff(e.r.b, !!k, k?.why); toggle(e, 'locked', !!k?.hard); });
-      const q = n.fillQueue || [], c = fillCost(n.landCount + q.length), full = q.length >= FILL_QUEUE_MAX; setText(fillP, q.length ? `${q.length} kare sırada, ${dur(q.at(-1).at - net.time())} sonra biter. Sıradaki kare ${money(c)}.` : `Kare başına ${money(c)}, ${FILL_TIME} sn. Aldıkça pahalanır; bir seferde en çok ${FILL_QUEUE_MAX} kare.`); setOff(fillB, full || me.money < c, full ? 'Doldurma sırası dolu' : me.money < c ? 'Para yetmiyor' : ''); plan();
+      const q = n.fillQueue || [], c = fillCost(n.landCount + q.length); setText(fillP, q.length ? `${q.length} kare sırada, ${dur(q.at(-1).at - net.time())} sonra biter. Sıradaki kare ${money(c)}.` : `Kare başına ${money(c)}, ${FILL_TIME} sn. Aldıkça pahalanır. İstediğin kadar kare seç; sırayla dolar.`); setOff(fillB, me.money < c, me.money < c ? 'Para yetmiyor' : ''); plan();
     }
     let view = null;
     function plan() {

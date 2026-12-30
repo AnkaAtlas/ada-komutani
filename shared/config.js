@@ -25,7 +25,6 @@ export const PLAYER_HP = 100;
 
 // Kum doldurma
 export const FILL_TIME = 6; // kare başına sn
-export const FILL_QUEUE_MAX = 24;
 /** landCount: o anki kara + sıradaki kare sayısı */
 export const fillCost = (landCount) => Math.round((90 * (1 + Math.max(0, landCount - 37) / 70)) / 5) * 5;
 

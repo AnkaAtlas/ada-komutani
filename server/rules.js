@@ -1,10 +1,10 @@
 // Oyunun ekonomik ve idari kuralları. Tablet işlemlerinin tamamı act() içinden geçer; AI de aynı kapıyı kullanır.
 import {
-  BUILDINGS, UNITS, WEAPONS, INFANTRY_WEAPONS, STOCKS, BONDS, START_MONEY, NEWBIE_SHIELD, DEFEAT_SHIELD, LOOT_RATIO, FILL_TIME, FILL_QUEUE_MAX, fillCost,
+  BUILDINGS, UNITS, WEAPONS, INFANTRY_WEAPONS, STOCKS, BONDS, START_MONEY, NEWBIE_SHIELD, DEFEAT_SHIELD, LOOT_RATIO, FILL_TIME, fillCost,
   AI_PER_PLAYER, AI_PERSONALITIES, NATION_COLORS, MAX_BUILDING_LEVEL, buildingLevelMul, buildingUpgradeCost, HQ_UPGRADE, MAX_HQ, SELL_RATIO, COLONY_MAX, CONQUER_PLAYERS, invested,
   MAX_RESEARCH, researchCost, BRANCHES, SPY_COST, SPY_DURATION, GRID,
 } from '../shared/config.js';
-import { starterCells, slotPos, MAX_SLOTS, countLand, canPlace, canMove, canFill, hqOf, hqLevel } from '../shared/terrain.js';
+import { starterCells, slotPos, MAX_SLOTS, countLand, canPlace, canMove, fillOrder, hqOf, hqLevel } from '../shared/terrain.js';
 import { isActive, isOnline, activeBuilding, buildingMaxHp, relStatus, relKey, rootOf, islandsOf } from './world.js';
 import { stockBuy, stockSell, bondBuy, payBonds, stepMarket } from './market.js';
 import { diploAct, stepDiplomacy, DIPLO_OPS, banner, withStatus, makePeace } from './diplomacy.js';
@@ -96,11 +96,9 @@ const ACTS = {
     n.buildings.push(b); progress(world, n, 'build'); addScore(world, n, d.cost / 40); changed(world, n); return ok({ bid: b.id, doneAt: b.doneAt });
   },
   fill(world, n, { cells }) {
-    if (!Array.isArray(cells) || !cells.length || cells.length > FILL_QUEUE_MAX) return err(`Bir seferde 1-${FILL_QUEUE_MAX} kare seçilebilir`);
+    if (!Array.isArray(cells) || !cells.length || cells.length > GRID * GRID) return err('Doldurulacak kare seç');
     if (!cells.every((i) => Number.isInteger(i) && i >= 0 && i < GRID * GRID)) return err('Geçersiz kare');
-    let left = [...new Set(cells)]; const order = [], set = new Set();
-    if (n.fillQueue.length + left.length > FILL_QUEUE_MAX) return err(`Doldurma sırası dolu (en çok ${FILL_QUEUE_MAX} kare)`);
-    while (left.length) { const next = left.filter((i) => { if (!canFill(n, i, set)) return true; set.add(i); order.push(i); return false; }); if (next.length === left.length) return err('Yalnız karaya bitişik deniz kareleri doldurulabilir'); left = next; }
+    const order = fillOrder(n, cells); if (order.length !== new Set(cells).size) return err('Yalnız karaya bitişik deniz kareleri doldurulabilir');
     const land = countLand(n.cells) + n.fillQueue.length; let cost = 0; for (let k = 0; k < order.length; k++) cost += fillCost(land + k);
     if (!spend(n, cost)) return NO_MONEY(cost);
     let at = Math.max(world.time, n.fillQueue.at(-1)?.at || 0); for (const idx of order) n.fillQueue.push({ idx, at: at += FILL_TIME });

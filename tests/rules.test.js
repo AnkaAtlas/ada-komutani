@@ -43,6 +43,10 @@ test('gelir dakikaya oranlı akar; enerji açığı geliri düşürür', () => {
   n.cells.fill(1); hqOf(n).level = 2; for (let i = 0; i < 4; i++) n.buildings.push({ id: 50 + i, type: 'industry', cx: 1 + i * 3, cz: 1, rot: 0, level: 1, hp: 1200, maxHp: 1200, doneAt: 0 });
   R.economy(w, n); assert.ok(n.power.ratio < 1); assert.ok(n.income < 60 * 1.6 + 4 * 260);
 });
+test('doldurma sınırı yok: bütün ada tek seferde sıraya girer', () => {
+  const w = world(), n = human(w); n.money = 1e9; const all = []; n.cells.forEach((k, i) => { if (!k) all.push(i); }); assert.ok(all.length > 900); const t = performance.now(); good(act(w, n, 'fill', { cells: [...all].reverse() })); const ms = performance.now() - t; assert.ok(ms < 60, `${ms} ms`); assert.equal(n.fillQueue.length, all.length); assert.equal(new Set(n.fillQueue.map((f) => f.idx)).size, all.length);
+  const have = Uint8Array.from(n.cells); for (const f of n.fillQueue) { const x = f.idx % 32, z = f.idx >> 5; assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => x + a >= 0 && x + a < 32 && z + b >= 0 && z + b < 32 && have[(z + b) * 32 + x + a]), 'her kare karaya bitişik dolar'); have[f.idx] = 1; } bad(act(w, n, 'fill', { cells: [all[0]] }));
+});
 test('doldurma: sırayla FILL_TIME, fiyat sıradakileri sayar, karışık sıra kabul', () => {
   const w = world(), n = human(w); n.money = 5000; const land = countLand(n.cells), cells = chooseFill(n, 6); let cost = 0; for (let k = 0; k < 6; k++) cost += fillCost(land + k);
   good(act(w, n, 'fill', { cells: [...cells].reverse() })); assert.equal(n.money, 5000 - cost); assert.equal(n.fillQueue.length, 6);

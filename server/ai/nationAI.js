@@ -1,6 +1,6 @@
 // Stratejik devlet AI'ı: inşa, büyüme, yatırım, diplomasi, savaş, baskın. Aynı act() kapısını kullanır.
 import {
-  BUILDINGS, UNITS, STOCKS, GRID, AI_PERSONALITIES, HQ_UPGRADE, MAX_HQ, MAX_BUILDING_LEVEL, MAX_RESEARCH, buildingUpgradeCost, researchCost, fillCost, FILL_QUEUE_MAX,
+  BUILDINGS, UNITS, STOCKS, GRID, AI_PERSONALITIES, HQ_UPGRADE, MAX_HQ, MAX_BUILDING_LEVEL, MAX_RESEARCH, buildingUpgradeCost, researchCost, fillCost,
 } from '../../shared/config.js';
 import { canPlace, footprintCells, footprintSize, hqLevel, hqOf, countLand } from '../../shared/terrain.js';
 import { relation, relStatus, isShielded, isOnline, isActive, observed, buildingMaxHp, activeBuilding, islandsOf } from '../world.js';
@@ -124,7 +124,7 @@ function buildUp(world, n, st) {
   if (at) { if (n.money < g.cost) return null; const r = act(world, n, 'build', { type: g.type, ...at }); if (r.ok && b.plan?.type === g.type) b.plan = null; return r; }
   if (n.fillQueue.length) return null; // önce sıradaki dolgu bitsin
   const land = countLand(n.cells); if (land >= LAND_CAP[lv] && !(b.plan?.type === g.type)) return null;
-  const count = Math.min(FILL_QUEUE_MAX, 6, Math.floor(n.money * 0.7 / fillCost(land))); if (count < 2) return null;
+  const count = Math.min(6, Math.floor(n.money * 0.7 / fillCost(land))); if (count < 2) return null;
   const cells = chooseFill(n, count); return cells.length ? act(world, n, 'fill', { cells }) : null;
 }
 function military(world, n) {

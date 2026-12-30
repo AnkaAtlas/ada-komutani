@@ -1,7 +1,7 @@
 // Ada ızgarası, yükseklik, yerleştirme ve doğma noktaları. Sunucu ve istemci AYNI sonucu üretir.
 import {
   CELL, GRID, ISLAND_SPAN, SLOT_SPACING, LAND_Y, SEABED_Y, FRONT_RADIUS, FRONT_ZONE, TERRITORY_RADIUS,
-  BUILDINGS, FILL_QUEUE_MAX, DAY_LENGTH, UNITS,
+  BUILDINGS, DAY_LENGTH, UNITS,
 } from './config.js';
 import { clamp, lerp, smooth, fbm, hash2, mulberry32, yawDir } from './geom.js';
 
@@ -179,8 +179,16 @@ export function canMove(nation, b, cx, cz, rot) {
 export function canFill(nation, idx, extra) {
   const cx = idx % GRID, cz = (idx / GRID) | 0;
   if (!Number.isInteger(idx) || idx < 0 || idx >= GRID * GRID || nation.cells[idx]) return false;
-  const q = nation.fillQueue || []; if (q.some((f) => f.idx === idx) || q.length + (extra?.size || 0) >= FILL_QUEUE_MAX) return false;
+  const q = nation.fillQueue || []; if (q.some((f) => f.idx === idx)) return false;
   return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const x = cx + a, z = cz + b; if (!inGrid(x, z)) return false; const i = cellIdx(x, z); return nation.cells[i] || extra?.has(i) || q.some((f) => f.idx === i); });
+}
+
+/** Karaya, sıradakilere, base'e ve birbirine zincirle bağlanan kareler, doldurma sırasıyla (genişlik öncelikli; bütün ada için de hızlı) */
+export function fillOrder(nation, list, base = []) {
+  const near = new Set(base), want = new Set(list), out = []; for (const f of nation.fillQueue || []) { near.add(f.idx); want.delete(f.idx); } for (const i of near) want.delete(i);
+  const next = (i) => { const x = i % GRID, z = (i / GRID) | 0; return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => inGrid(x + a, z + b)).map(([a, b]) => cellIdx(x + a, z + b)); };
+  for (const i of want) if (!Number.isInteger(i) || i < 0 || i >= GRID * GRID || nation.cells[i]) want.delete(i); let ring = [...want].filter((i) => next(i).some((k) => nation.cells[k] || near.has(k)));
+  while (ring.length) { const more = []; for (const i of ring) if (want.delete(i)) { out.push(i); for (const k of next(i)) if (want.has(k)) more.push(k); } ring = more; } return out;
 }
 
 /** Önü en uzun süre açık (kara ve binasız) yön; eşitlikte prefer'e yakın olan. */
