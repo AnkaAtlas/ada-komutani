@@ -151,9 +151,9 @@ export function createSky(scene, pipeline, settings, tex) {
     scene.environmentIntensity = 1.12 + sky.night * 2.6 + w.dark * 0.45 + fl * 2.5;
     G.uEnvI.value = scene.environmentIntensity; pipeline.exposure = 0.8 + sky.night * 0.95 + w.dark * 0.35;
     const vd = settings.v.viewDistance, alt = Math.min(1, Math.max(0, (camera.position.y - 80) / 900)), dens = 1.85 / vd * w.fog * (1 - alt * 0.3); G.uFogDensity.value = dens; scene.fog.density = dens; scene.fog.color.copy(hor);
-    G.uCloud.value = w.cover; uDark.value = w.dark; G.uWet.value += ((w.rain > 0.2 ? 1 : 0) - G.uWet.value) * (1 - Math.exp(-dt / 12)); G.uSwell.value = w.swell;
+    G.uCloud.value = w.cover; uDark.value = w.dark; const wetOn = settings.v.rain !== false; if (!wetOn) G.uWet.value = 0; else G.uWet.value += ((w.rain > 0.2 ? 1 : 0) - G.uWet.value) * (1 - Math.exp(-dt / 12)); // kapalıysa damla ve ıslak zemin çizilmez; bulut, sis ve dalga herkeste aynı kalır G.uSwell.value = w.swell;
     uWind.value.addScaledVector(sky.wind, dt * 0.0016 * (1 + w.dark));
-    uRain.value = w.rain; rain.visible = w.rain > 0.03; if (rain.visible) { rg.instanceCount = Math.floor(RAIN * Math.min(1, w.rain) * (TIER.potato ? 1 : settings.v.particles)); uFall.value.set(sky.wind.x * 0.9 * (1 + w.dark), -21, sky.wind.y * 0.9 * (1 + w.dark)); }
+    uRain.value = w.rain; rain.visible = wetOn && w.rain > 0.03; if (rain.visible) { rg.instanceCount = Math.floor(RAIN * Math.min(1, w.rain) * (TIER.potato ? 1 : settings.v.particles)); uFall.value.set(sky.wind.x * 0.9 * (1 + w.dark), -21, sky.wind.y * 0.9 * (1 + w.dark)); }
     envAge += dt; if (envAge > 4 || (sky.live && envSun.dot(sky.sunDir) < 0.985)) refreshEnv(false); // saat sıçrarsa bekleme
   };
   sky.refreshEnv = refreshEnv;

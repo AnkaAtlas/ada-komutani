@@ -10,6 +10,7 @@ export const SCHEMA = [
     { id: 'shadows', name: 'Gölgeler', type: 'choice', def: 'high', options: { off: 'Kapalı', low: 'Düşük', high: 'Yüksek' } },
     { id: 'bloom', name: 'Işıma efekti', type: 'bool', def: true },
     { id: 'particles', name: 'Parçacık yoğunluğu', type: 'range', min: 0.2, max: 1, step: 0.1, def: 1 },
+    { id: 'rain', name: 'Yağmur görüntüsü', type: 'bool', def: true },
     { id: 'occlusion', name: 'Occlusion culling', type: 'bool', def: true },
     { id: 'fov', name: 'Görüş açısı', type: 'range', min: 55, max: 100, step: 1, def: 72, unit: '°' },
     { id: 'fpsLimit', name: 'FPS sınırı', type: 'choice', def: '0', options: { 0: 'Sınırsız', 30: '30', 60: '60', 120: '120' } },

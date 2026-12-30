@@ -27,6 +27,7 @@ Uçak: W ile gaz, Shift ile art yakıcı, yaklaşık 220 km/sa'i geçince fareyi
 Kurulu bir binayı taşımak için: Tablet > Üs > **Taşı**. Ücreti binaya yatırdığın paranın onda biridir; karargâh taşınamaz.
 Cepheye piyade: Tablet > Ordu > **Cephe**. Vurdukları her askerin ödülünün yarısı senindir. Baskını ya da cephedeki birliğini **İzle** düğmesiyle uzaktan seyredebilirsin (Boşluk: sıradaki birlik, F: bitir).
 Müttefik üssüne gitmek için: Tablet > Diplomasi > müttefikini seç > **Üssüne git**.
+Yağmur görüntüsünü kapatmak için: Tablet > Ayarlar > Görüntü > **Yağmur görüntüsü**. Yalnız senin ekranını etkiler.
 Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
 
 ## Kayıtlar
