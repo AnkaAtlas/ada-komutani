@@ -1,4 +1,6 @@
-// Sunucu bağlantısı: HTTP hesap uçları + WebSocket + istek/yanıt.
+// Sunucu bağlantısı: HTTP hesap uçları + istek/yanıt. WebSocket'in kendisi link.js'te, ayrı iş parçacığındadır.
+import { createLink } from './link.js';
+
 const TOKEN_KEY = 'ada.token';
 
 export async function api(path, body) {
@@ -10,18 +12,22 @@ export const savedToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorag
 export function saveToken(t, remember = true) { clearToken(); (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, t); }
 export function clearToken() { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); }
 
+function startLink(on) {
+  try { const w = new Worker(new URL('./linkWorker.js', import.meta.url), { type: 'module' }); w.onmessage = (e) => on(e.data); return (c) => w.postMessage(c); } catch { const l = createLink(on); return (c) => l.handle(c); }
+}
+
 export function createNet() {
-  let ws = null, token = null, nextId = 1, offset = 0, bestRtt = Infinity, retry = 0, closed = true, pingTimer = 0;
+  let link = null, gen = 0, token = null, nextId = 1, offset = 0, retry = 0, closed = true;
   const handlers = new Map(), pending = new Map();
   const emit = (t, m) => { const l = handlers.get(t); if (l) for (const f of l) f(m); };
   const net = {
-    connected: false, rtt: 0,
+    connected: false, /** ağ gidiş dönüşü (ms); çizim süresini içermez */ rtt: 0,
     on(t, f) { if (!handlers.has(t)) handlers.set(t, new Set()); handlers.get(t).add(f); return () => handlers.get(t).delete(f); },
-    send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); },
+    send(m) { if (net.connected) link({ k: 'send', s: JSON.stringify(m) }); },
     /** Sunucu saati, epoch sn */
     time: () => Date.now() / 1000 + offset,
     connect(t) { token = t; closed = false; open(); },
-    close() { closed = true; clearInterval(pingTimer); ws?.close(); ws = null; net.connected = false; },
+    close() { closed = true; gen++; link?.({ k: 'close' }); net.connected = false; },
     /** Tablet işlemi. Her zaman {ok, err?, data?} ile çözülür. */
     act(a, args = {}) {
       return new Promise((res) => {
@@ -31,23 +37,16 @@ export function createNet() {
       });
     },
   };
-  const ping = () => net.send({ t: 'ping', c: performance.now() });
-  function open() {
-    const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); ws = sock;
-    sock.onopen = () => sock.send(JSON.stringify({ t: 'auth', token }));
-    sock.onmessage = (ev) => {
-      const m = JSON.parse(ev.data);
-      if (m.t === 'res') { const p = pending.get(m.id); if (p) { pending.delete(m.id); p(m); } return; }
-      if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt ? net.rtt * 0.8 + rtt * 0.2 : rtt; if (rtt <= bestRtt + 5) { bestRtt = Math.min(bestRtt, rtt); offset = m.time + rtt / 2000 - Date.now() / 1000; } return; }
-      if (m.t === 'hello') { net.connected = true; retry = 0; offset = m.time - Date.now() / 1000; bestRtt = Infinity; clearInterval(pingTimer); pingTimer = setInterval(ping, 3000); ping(); }
-      if (m.t === 'denied') { closed = true; clearToken(); }
-      if (m.t === 'kicked') closed = true;
-      emit(m.t, m);
-    };
-    sock.onclose = () => {
-      if (ws !== sock) return; const was = net.connected; net.connected = false; clearInterval(pingTimer);
-      if (was) emit('offline', {}); if (!closed) setTimeout(open, Math.min(8000, 700 * 2 ** retry++));
-    };
+  function onLink({ k, g, m, rtt, offset: off }) {
+    if (g !== gen) return; // eski bağlantıdan kalan
+    if (k === 'ping') { net.rtt = rtt; offset = off; return; }
+    if (k === 'closed') { const was = net.connected; net.connected = false; if (was) emit('offline', {}); if (!closed) setTimeout(() => { if (!closed && g === gen) open(); }, Math.min(8000, 700 * 2 ** retry++)); return; }
+    if (m.t === 'res') { const p = pending.get(m.id); if (p) { pending.delete(m.id); p(m); } return; }
+    if (m.t === 'hello') { net.connected = true; retry = 0; if (!offset) offset = m.time - Date.now() / 1000; }
+    if (m.t === 'denied') { closed = true; clearToken(); }
+    if (m.t === 'kicked') closed = true;
+    emit(m.t, m);
   }
+  function open() { link ||= startLink(onLink); link({ k: 'open', g: ++gen, url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws', token }); }
   return net;
 }
