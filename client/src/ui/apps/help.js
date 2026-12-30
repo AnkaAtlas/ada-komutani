@@ -10,10 +10,12 @@ const S = [
 const G = [
   ['Para', 'Cephe Adası\'nda düşman vur, gelir tesisi kur, hisse ve tahvil al. Gelir her saniye işler.'],
   ['Ek kazanç', 'Görevler ekranında üç görev döner; bitince ödülü kendiliğinden yatar. Aynı yerden barışta olduğun devletlere ticaret gemisi yolla.'],
+  ['Gelir binaları', 'Çarşı ve balıkçı iskelesi ucuz başlangıçtır. Karargâh yükseldikçe tatil köyü, altın madeni ve banka açılır. Pahalı binalar enerji ister: nükleer santral çok üretir ama yıkılırsa patlar, kalabalıktan uzağa kur.'],
   ['Arazi', 'Tabletten Denizi doldur\'a bas, kıyıya bitişik kareleri seç. Her yeni kare biraz daha pahalıdır.'],
   ['Savaş', 'Düşman ilan ettiğinle birlikleriniz çatışır. Binalar ancak savaş ilanından 30 sn sonra vurulabilir.'],
   ['Piyade', 'Ordu > Cephe bölümünden piyade yolla: vurdukları her askerin ödülünün yarısı senindir. Baskınlarını ve cephedeki birliğini İzle düğmesiyle uzaktan seyredebilirsin.'],
   ['Müttefik', 'Diplomasi ya da haritadan müttefikini seç, Üssüne git\'e bas. Adasındayken onun düşmanlarıyla savaşır, fabrikasından kendi aracını çıkarırsın. Asker gönder dersen birliklerin onun ordusuna katılır.'],
+  ['Asker gönderme', 'Ordu > Asker gönder bölümünden istediğin adayı seç, stoğundaki kadar birlik yolla. Kendi adana yerleşip onu savunurlar, başka devletin ordusuna katılırlar ya da ona saldırırlar.'],
   ['Filo', 'Baskına savaş gemisi ve uçak da ekleyebilirsin. Filo yoldayken Gemiye bin dersen askerlerinle karaya çıkarsın. Çıkarma gemin varsa haritadan ada seçip Gemiyle git.'],
   ['Fetih', 'Savaştığın devletin karargâhını yık: adası binalarıyla senin olur, geliri sana akar. Üs ve İnşaat ekranından hangi adanı yöneteceğini seç.'],
   ['Yöneticiler', 'Aldığın adaya Yöneticiler ekranından yönetici ata. Kasasına para gönder ya da dakikalık ödeme bağla; önce hangi binaları kuracağını sırayla seç.'],

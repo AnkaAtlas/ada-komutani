@@ -1,6 +1,6 @@
-// Kalıcı kayıt: node:sqlite. Hesaplar hiçbir zaman silinmez.
+// Kalıcı kayıt: node:sqlite. Hesaplar yalnız yönetim panelinden istenirse silinir; ondan önce yedek alınır.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { packCells, unpackCells } from '../shared/terrain.js';
 
@@ -85,6 +85,12 @@ export function openDb(dataDir) {
       const m = get('market'); if (m) { world.market = m.market; world.marketState = m.state; }
       world.news = get('news') || []; const w = get('weather'); if (w) world.weather = w;
     },
+    accounts: () => db.prepare('SELECT id,name FROM accounts ORDER BY id').all(),
+    /** Kayıtların tam kopyası: <veri>/yedek/ada-<tarih>.db ; dosya adını döndürür, alınamazsa fırlatır */
+    backup() { const dir = join(dataDir, 'yedek'); mkdirSync(dir, { recursive: true }); const d = new Date(), p = (v, n = 2) => String(v).padStart(n, '0'), name = `ada-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}.db`; db.prepare('VACUUM INTO ?').run(join(dir, name)); return name; },
+    backups() { try { return readdirSync(join(dataDir, 'yedek')).filter((f) => /^ada-.*\.db$/.test(f)).sort().reverse(); } catch { return []; } },
+    /** Eski dünyayı siler, verilen dünyayı yazar; ikisi tek işlemdir */
+    wipe(world, accounts = false) { tx(() => { db.exec('DELETE FROM nations; DELETE FROM relations; DELETE FROM meta;'); if (accounts) db.exec('DELETE FROM sessions; DELETE FROM accounts;'); for (const n of world.nations.values()) putNation(n); for (const [k, r] of world.relations) q.relPut.run(k, JSON.stringify(r)); saveMeta(world); }); world.dirty.clear(); world.dirtyRel = false; },
     close() { if (!closed) { closed = true; db.close(); } },
   };
 }

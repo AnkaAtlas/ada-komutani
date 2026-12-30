@@ -14,7 +14,7 @@ const men = (w, id = 1) => simOf(w).units.filter((u) => u.role === 'army' && u.n
 
 test('cepheye gönderme: stoktan düşer, sınır, geri çağırma, çıkışta stoğa dönüş', () => {
   const { w, a, s, act } = setup(); assert.equal(act('frontSend', { count: 21 }).ok, false); assert.equal(act('frontSend', { count: 0 }).ok, false); assert.equal(act('frontSend', { count: 1.5 }).ok, false); assert.equal(act('frontRecall').ok, false);
-  const r = act('frontSend', { count: 8 }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 12); assert.equal(men(w).length, 8); assert.match(act('frontSend', { count: ARMY_MAX - 7 }).err, /en çok/); run(w, 1); assert.equal(last(s, 'army').n, 8);
+  const r = act('frontSend', { count: 8 }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 12); assert.equal(men(w).length, 8); assert.ok(act('frontSend', { count: 12 }).ok, 'sınır yok'); assert.equal(a.units.rifleman, 0); assert.equal(men(w).length, ARMY_MAX, 'fazlası sırada'); run(w, 1); assert.equal(last(s, 'army').n, ARMY_MAX); assert.equal(last(s, 'army').wait, 20 - ARMY_MAX); for (const e of men(w).slice(0, 5)) hurt(w, e, 1e6, null); run(w, 6); assert.ok(men(w).length > ARMY_MAX - 5, 'ölenin yerine sıradaki iner'); a.units.rifleman += 5; /* ölenler */
   assert.ok(act('frontRecall').ok); assert.equal(a.units.rifleman, 20); assert.equal(men(w).length, 0); assert.equal(last(s, 'army').n, 0);
   act('frontSend', { count: 5 }); hurt(w, men(w)[0], 1e6, null); run(w, 1); assert.equal(last(s, 'army').lost, 1); core.leavePlayer(w, s); assert.equal(a.units.rifleman, 19, 'ölen dönmez, kalan döner'); assert.equal(men(w).length, 0);
 });

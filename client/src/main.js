@@ -36,6 +36,7 @@ async function boot() {
 
   ui.setLoading(null);
   net.on('denied', () => ui.showLogin('Oturumun sona ermiş, yeniden giriş yap.'));
+  net.on('reset', (m) => { game.stop(); try { for (const k of Object.keys(localStorage)) if (k.startsWith('ada.marks.')) localStorage.removeItem(k); } catch { /* depolama kapalı */ } if (m.accounts) clearToken(); ui.notify('Oyun sıfırlandı, yeniden açılıyor', 'info'); setTimeout(() => location.reload(), 1500); });
   net.on('kicked', (m) => { game.stop(); ui.showLogin(m.err || 'Bu hesap başka yerden açıldı.'); });
   ui.onLogin((token) => net.connect(token));
   ui.onLogout(async () => { game.stop(); net.close(); clearToken(); ui.showLogin(); });

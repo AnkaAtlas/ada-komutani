@@ -35,7 +35,7 @@ test('ada el değiştirince yönetici gider, kasası alana ganimet olur', () => 
   const { w, a, c, act } = setup(); colony(w, a, c); act('govSet', { id: c.id }); a.money = 5000; act('govMoney', { id: c.id, amount: 3000 }); const e = rules.createNation(w, { name: 'Alan', accountId: 9 }), m0 = e.money; assert.ok(rules.conquer(w, e, c, hqOf(c))); assert.equal(c.owner, e.id); assert.equal(c.gov, undefined); assert.ok(e.money >= m0 + 3000);
 });
 test('müttefike asker: stoktan düşer, varınca onun ordusuna katılır', () => {
-  const { w, a, b, act } = setup(), had = b.units.rifleman || 0; assert.match(act('aid', { to: b.id, units: { rifleman: 5 } }).err, /müttefik/); rel(w, a, b, 'ally'); assert.equal(act('aid', { to: b.id, units: { rifleman: 99 } }).ok, false); assert.equal(act('aid', { to: b.id, units: {} }).ok, false); const r = act('aid', { to: b.id, units: { rifleman: 5, tank: 1 } }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 15); assert.equal(simOf(w).raids[0].kind, 'aid');
+  const { w, a, b, act } = setup(), had = b.units.rifleman || 0; rel(w, a, b, 'enemy'); assert.match(act('aid', { to: b.id, units: { rifleman: 5 } }).err, /Düşman/); rel(w, a, b, 'ally'); assert.equal(act('aid', { to: b.id, units: { rifleman: 99 } }).ok, false); assert.equal(act('aid', { to: b.id, units: {} }).ok, false); const r = act('aid', { to: b.id, units: { rifleman: 5, tank: 1 } }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 15); assert.equal(simOf(w).raids[0].kind, 'aid');
   const t0 = b.units.tank || 0; for (let i = 0; i < 400 && simOf(w).raids.length; i++) run(w, 1); assert.equal(simOf(w).raids.length, 0); assert.equal(b.units.rifleman, had + 5); assert.equal(b.units.tank, t0 + 1); assert.equal(a.units.rifleman, 15); assert.equal(a.units.tank, 2);
 });
 test('yolda ittifak bozulursa askerler eve döner; geri çağrılabilir', () => {
@@ -56,6 +56,22 @@ test('oyuncunun filo ve birlik sayısı sınırsız; hepsi eksiksiz döner', () 
   const left = (t) => simOf(w).raids.reduce((k, r) => k + (r.units[t] || 0), 0), want = left('rifleman'); assert.ok(want > 200); core.shutdownSim(w); assert.equal(a.units.rifleman, want);
 });
 test('yapay zekâ en çok üç baskın yollar', () => { const { w, b, d } = setup(); b.units = { rifleman: 50 }; rel(w, b, d, 'war'); d.shieldUntil = 0; for (let i = 0; i < 3; i++) assert.ok(rules.act(w, b, 'raid', { to: d.id, units: { rifleman: 2 } }).ok); assert.equal(rules.act(w, b, 'raid', { to: d.id, units: { rifleman: 2 } }).ok, false); });
+test('kendi adana asker yerleşir, adayı savunur, geri çekilir', () => {
+  const { w, a, c, d, s, act } = setup(); colony(w, a, c); assert.equal(act('pullBack', { from: c.id }).ok, false); const r = act('aid', { to: c.id, units: { rifleman: 12, tank: 1 } }); assert.ok(r.ok, r.err); for (let i = 0; i < 400 && simOf(w).raids.length; i++) run(w, 1); assert.equal(c.units.rifleman, 12); assert.equal(a.units.rifleman, 8); assert.equal(last(s, 'banner').title, 'Askerlerin yerleşti');
+  Object.assign(w.ents.get(s.entId), { x: c.x + 60, z: c.z }); run(w, 5); const g = simOf(w).units.filter((u) => u.role === 'garrison' && u.nationId === c.id); assert.ok(g.length >= 3, `garnizon ${g.length}`); rel(w, a, d, 'war'); assert.ok(canDamage(w, c.id, d.id, c.x, c.z)); hurt(w, g.find((u) => u.type === 'rifleman'), 1e6, null); assert.equal(c.units.rifleman, 11, 'ölen adanın stoğundan düşer');
+  assert.equal(act('pullBack', { from: d.id }).ok, false); assert.ok(act('pullBack', { from: c.id }).ok); assert.equal(c.units.rifleman, 0); for (let i = 0; i < 400 && simOf(w).raids.length; i++) run(w, 1); assert.equal(a.units.rifleman, 19); assert.equal(a.units.tank, 3);
+});
+test('barıştaki devlete asker verilir; ada yolda düşmana geçerse askerler döner', () => {
+  const { w, a, b, c, d, act } = setup(), h = b.units.rifleman || 0; assert.ok(act('aid', { to: b.id, units: { rifleman: 4 } }).ok); for (let i = 0; i < 400 && simOf(w).raids.length; i++) run(w, 1); assert.equal(b.units.rifleman, h + 4);
+  colony(w, a, c); assert.ok(act('aid', { to: c.id, units: { rifleman: 6 } }).ok); run(w, 5); Object.assign(c, { owner: 0, isAI: true }); for (let i = 0; i < 400 && simOf(w).raids.length; i++) run(w, 1); assert.equal(a.units.rifleman, 16, 'bağımsız olan adaya bırakılmaz'); void d;
+});
+test('savaş ilan edilir edilmez baskın yola çıkar, hazırlık bitmeden varmaz', () => {
+  const { w, a, d, act } = setup(); d.shieldUntil = 0; a.shieldUntil = 0; assert.match(act('raid', { to: d.id, units: { tank: 1 } }).err, /savaş/); const q = act('war', { to: d.id }); assert.ok(q.ok, q.err); const r = act('raid', { to: d.id, units: { tank: 1 } }); assert.ok(r.ok, r.err); const R = simOf(w).raids[0], at = [...w.relations.values()].find((x) => x.status === 'war').warAt; assert.ok(R.t1 > at); for (let i = 0; i < 300 && R.state === 'out'; i++) run(w, 1); assert.equal(R.state, 'attack'); assert.ok(w.time >= at);
+});
 test('işaret yalnız çevrimiçi müttefike gider', () => {
   const { w, a, act } = setup(), e = mkNation(w, 7, 5, { full: true }), s2 = join(w, e); assert.equal(act('mark', { x: 10, z: 20 }).data.seen, 0); assert.equal(last(s2, 'mark'), undefined); rel(w, a, e, 'ally'); assert.equal(act('mark', { x: 10.4, z: -20 }).data.seen, 1); const m = last(s2, 'mark'); assert.equal(m.x, 10); assert.equal(m.from, a.id); for (const x of [NaN, 'a', 1e9, null]) assert.equal(act('mark', { x, z: 0 }).ok, false); assert.ok(islandsOf(w, a).length === 1);
+});
+test('oyuncu parası yettiği kadar asker alır ve satar; yapay zekâda stok sınırı sürer', () => {
+  const { w, a, b, act } = setup(); a.units = {}; hqOf(a).level = 3; a.money = 1e8; const c0 = a.money, r = act('buyUnit', { type: 'rifleman', count: 5000 }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 5000); assert.equal(Math.round(c0 - a.money), r.data.cost); assert.ok(act('buyUnit', { type: 'tank', count: 300 }).ok); assert.ok(act('sellUnit', { type: 'rifleman', count: 4000 }).ok); assert.equal(a.units.rifleman, 1000);
+  for (const k of [0, -1, 1.5, 1e6 + 1, '5', NaN]) assert.equal(act('buyUnit', { type: 'rifleman', count: k }).ok, false, String(k)); a.money = 10; assert.match(act('buyUnit', { type: 'rifleman', count: 50 }).err, /bakiye/i); assert.equal(a.units.rifleman, 1000); b.money = 1e8; assert.match(rules.act(w, b, 'buyUnit', { type: 'rifleman', count: 5000 }).err, /Stok sınırı/);
 });

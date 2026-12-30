@@ -94,10 +94,10 @@ export function developAI(world, n, tier) {
 
 // ---------- Ekonomi ----------
 const WANT = [
-  ['oil', 2, 1], ['power', 1, 1], ['barracks', 1, 1], ['oil', 3, 1], ['bunker', 1, 1], ['warfactory', 1, 1],
-  ['oil', 4, 2], ['industry', 1, 2], ['radar', 1, 2], ['flak', 1, 2], ['port', 1, 2], ['bunker', 2, 2], ['coastgun', 1, 2], ['industry', 2, 2],
-  ['airbase', 1, 3], ['sam', 1, 3], ['industry', 3, 3], ['helipad', 1, 3], ['flak', 2, 3], ['coastgun', 2, 3], ['oil', 6, 3],
-  ['satellite', 1, 4], ['industry', 5, 4], ['sam', 3, 4], ['flak', 4, 4], ['bunker', 4, 4], ['industry', 6, 5], ['oil', 10, 5], ['sam', 4, 5],
+  ['oil', 2, 1], ['power', 1, 1], ['barracks', 1, 1], ['market', 1, 1], ['oil', 3, 1], ['bunker', 1, 1], ['warfactory', 1, 1],
+  ['oil', 4, 2], ['industry', 1, 2], ['fishery', 1, 2], ['radar', 1, 2], ['flak', 1, 2], ['port', 1, 2], ['bunker', 2, 2], ['coastgun', 1, 2], ['industry', 2, 2],
+  ['airbase', 1, 3], ['sam', 1, 3], ['hotel', 1, 3], ['industry', 3, 3], ['helipad', 1, 3], ['flak', 2, 3], ['coastgun', 2, 3], ['oil', 6, 3],
+  ['mine', 1, 4], ['nuclear', 1, 4], ['satellite', 1, 4], ['industry', 5, 4], ['sam', 3, 4], ['flak', 4, 4], ['bunker', 4, 4], ['bank', 2, 5], ['industry', 6, 5], ['oil', 10, 5], ['sam', 4, 5],
 ];
 export function nextGoal(world, n, st) {
   const p = P(n), lv = hqLevel(n), have = {}; let prod = 0, use = 0;
@@ -237,6 +237,7 @@ function wars(world, st) {
 
 // ---------- Zamanlama ----------
 const states = new WeakMap();
+export const resetAI = (world) => states.delete(world);
 export function think(world, n, st) {
   const b = brainOf(n); b.nextAt = world.time + THINK * rnd(0.8, 1.3); const p = P(n);
   buildUp(world, n, st); if (Math.random() < 0.25 + p.aggression * 0.3) military(world, n); if (Math.random() < p.economy * 0.12) invest(world, n);

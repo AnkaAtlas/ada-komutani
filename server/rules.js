@@ -17,10 +17,10 @@ const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 const posInt = (v, max) => Number.isSafeInteger(v) && v > 0 && v <= max;
 const BAD_AMOUNT = 'Geçersiz miktar', NO_MONEY = (c) => err(`Yetersiz bakiye: ${Math.ceil(c)} $ gerekli`);
 export const MAX_AMOUNT = 1e9, OFFLINE_RATIO = 0.25, OFFLINE_MAX = 8 * 3600;
-/** Üretim binası başına stok sınırı (bina seviyesi artırır) */
+/** Yalnız yapay zekâ için: üretim binası başına stok sınırı (bina seviyesi artırır). Oyuncuda sınır yoktur, parası yettiği kadar alır */
 export const STOCK_CAP = { rifleman: 40, jeep: 16, apc: 12, tank: 12, patrol: 8, landing: 6, destroyer: 4, heli: 6, fighter: 8, bomber: 6 };
 const ISLAND_ACTS = new Set(['build', 'fill', 'upgrade', 'move', 'sell', 'repair']);
-const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'aid', 'recallRaid', 'frontSend', 'frontRecall', 'watch', 'sail']);
+const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'aid', 'pullBack', 'recallRaid', 'frontSend', 'frontRecall', 'watch', 'sail']);
 
 // ---------- Küçük yardımcılar ----------
 export function addMoney(world, n, amount) {
@@ -132,14 +132,14 @@ const ACTS = {
     const cost = repairCost(b); if (!spend(n, cost)) return NO_MONEY(cost); b.hp = b.maxHp; changed(world, n); return ok({ cost });
   },
   buyUnit(world, n, { type, count = 1 }) {
-    if (!own(UNITS, type) || !UNITS[type].from) return err('Bilinmeyen birlik'); if (!posInt(count, 100)) return err(BAD_AMOUNT);
+    if (!own(UNITS, type) || !UNITS[type].from) return err('Bilinmeyen birlik'); if (!posInt(count, 1e6)) return err(BAD_AMOUNT);
     const u = UNITS[type]; if (hqLevel(n) < u.hq) return err(`Karargâh seviye ${u.hq} gerekli`);
     if (!islandsOf(world, n).some((c) => activeBuilding(world, c, u.from))) return err(`Çalışan bir ${BUILDINGS[u.from].name} gerekli`);
-    const cap = stockCap(world, n, type), have = n.units[type] || 0; if (have + count > cap) return err(`Stok sınırı: en çok ${cap} ${u.name}`);
+    const cap = n.isAI ? stockCap(world, n, type) : Infinity, have = n.units[type] || 0; if (have + count > cap) return err(`Stok sınırı: en çok ${cap} ${u.name}`);
     const cost = u.cost * count; if (!spend(n, cost)) return NO_MONEY(cost); n.units[type] = have + count; addScore(world, n, cost / 100); changed(world, n); return ok({ cost, have: have + count });
   },
   sellUnit(world, n, { type, count = 1 }) {
-    if (!own(UNITS, type)) return err('Bilinmeyen birlik'); if (!posInt(count, 100)) return err(BAD_AMOUNT);
+    if (!own(UNITS, type)) return err('Bilinmeyen birlik'); if (!posInt(count, 1e6)) return err(BAD_AMOUNT);
     const have = n.units[type] || 0; if (have < count) return err('Stokta bu kadar birlik yok');
     const gain = Math.floor(UNITS[type].cost * SELL_RATIO) * count; if (have === count) delete n.units[type]; else n.units[type] = have - count;
     n.money += gain; addScore(world, n, -UNITS[type].cost * count / 100); changed(world, n); return ok({ gain });
@@ -197,7 +197,8 @@ function cleanSimArgs(world, n, a, g, session) {
   if (a === 'spawnVehicle') return own(UNITS, g.type) && UNITS[g.type].from && g.type !== 'rifleman' ? { args: { type: g.type } } : { err: 'Bilinmeyen araç' };
   if (a === 'enter' || a === 'recallRaid') return Number.isSafeInteger(g.id) ? { args: { id: g.id } } : { err: 'Geçersiz hedef' };
   if (a === 'deploy') return g.where === 'ally' ? (Number.isSafeInteger(g.to) ? { args: { where: 'ally', to: g.to } } : { err: 'Geçersiz bölge' }) : g.where === 'front' || g.where === 'home' ? { args: { where: g.where } } : { err: 'Geçersiz bölge' };
-  if (a === 'frontSend') return posInt(g.count, 100) ? { args: { count: g.count } } : { err: BAD_AMOUNT };
+  if (a === 'pullBack') return Number.isSafeInteger(g.from) ? { args: { from: g.from } } : { err: 'Böyle bir ada yok' };
+  if (a === 'frontSend') return posInt(g.count, MAX_AMOUNT) ? { args: { count: g.count } } : { err: BAD_AMOUNT };
   if (a === 'sail') return Number.isSafeInteger(g.to) && world.nations.has(g.to) && g.to !== n.id ? { args: { to: g.to } } : { err: 'Böyle bir ada yok' };
   if (a === 'watch') return { args: Number.isSafeInteger(g.raid) && g.raid > 0 ? { raid: g.raid, ride: g.ride === true } : g.front === true ? { front: true } : {} };
   if (a !== 'raid' && a !== 'aid') return { args: {} };

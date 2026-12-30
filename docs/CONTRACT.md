@@ -34,8 +34,9 @@ Sunucu -> istemci:
 - `dmg {dir(yaw), amount}` bana; `hitmark {kill:bool, head:bool, type}` isabet ettirene; `reward {amount, why, x?,y?,z?}` ; `kill {by, victim, w, byN, vicN}` ; `died {by, w, respawnAt, host?}` (host: müttefik adasında düştüyse orada doğar)
 - `lock {by, state:'locking'|'locked'|'none'}` bana kilitleniliyor; gelen füzeler snap'ten bulunur.
 - `market {prices}` ; `weather {weather}` ; `players {list}` ; `news {n:{time,text,kind:'war'|'ally'|'peace'|'econ'|'event'|'defeat', nations}}` ; `chat {c:{time,from,name,color,ch:'all'|'ally',text}}`
+- `reset {accounts}` oyun sıfırlandı: istemci sayfayı yeniler
 - `mark {from, name, color, x, z}` müttefikin harita işareti; sunucuda saklanmaz
-- `raids {list:[{id, kind:'raid'|'trip'|'aid', from, to, units, state, eta, x, z}]}` beni ilgilendirenler ; `contacts {list:[{id,type,x,y,z,nationId,rel}]}` radar temasları, 1 Hz
+- `raids {list:[{id, kind:'raid'|'trip'|'aid'|'home', from, to, units, state, eta, x, z}]}` beni ilgilendirenler ; `contacts {list:[{id,type,x,y,z,nationId,rel}]}` radar temasları, 1 Hz
 - `banner {title, text, kind}` büyük olay ; `res {id, ok, err?, data?}`
 
 İstemci -> sunucu:
@@ -48,12 +49,13 @@ Sunucu -> istemci:
 build{type,cx,cz,rot} fill{cells:[idx]} (build, fill, upgrade, move, sell, repair: on=<ele geçirilmiş ada id> ile o adada) trade{to,amount} skipMission{i} sail{to} frontSend{count} frontRecall{} watch{raid:id | front:true | (boş: bitir)} upgrade{bid} move{bid,cx,cz,rot} sell{bid} repair{bid} buyUnit{type,count} sellUnit{type,count} research{branch} buyWeapon{id}
 stockBuy{sym,qty} stockSell{sym,qty} bondBuy{kind,amount} (vade dolunca otomatik ödenir)
 ally{to} accept{from} reject{from} breakAlly{to} enemy{to} unenemy{to} war{to} peace{to} gift{to,amount} spy{to} setProfile{name,color,emblem}
-raid{to,units:{type:n}} aid{to,units:{type:n}} (müttefike; varınca onun stoğuna girer) recallRaid{id} mark{x,z}
-govSet{id,name?,auto?,prio?,only?} (atar ya da ayarlar) govMoney{id,amount} (eksi: geri al) govFire{id}; durum `me.islands[].gov` içinde: {name,purse,auto,prio,only,say,log,spent}
+raid{to,units:{type:n}} aid{to,units:{type:n}} (kendi adana: `units`una yerleşir; ally/peace: onun stoğuna girer) pullBack{from} (kendi adandaki birlikler ana adaya) recallRaid{id} mark{x,z}
+govSet{id,name?,auto?,prio?,only?} (atar ya da ayarlar) govMoney{id,amount} (eksi: geri al) govFire{id}; admin{op:'login'|'state'|'money'|'kick'|'say'|'weather'|'peace'|'backup'|'reset', ...} (`server/admin.js`, önce şifre; yetki yalnız o oturumda); durum `me.islands[].gov` içinde: {name,purse,auto,prio,only,say,log,spent}
 spawnVehicle{type} (stoktan 1 düşer, oyuncu içine biner) storeVehicle{} (kendi üretim binasının 90 m yakınında, stoğa döner) enter{id} exit{} deploy{where:'front'|'home'|'ally',to?}
 Hepsi sunucuda doğrulanır; istemciye güvenilmez. Para/hasar yalnız sunucuda.
 
 ## Sunucu modülleri
+- `server/admin.js`: yönetim paneli ve `resetWorld(world, keep)`; world nesnesi aynı kalır, içi yenilenir. Yedek ve silme `db.backup()`, `db.wipe()`.
 - `server/governor.js`: ele geçirilen ada yöneticisi (`n.gov`); `stepGovernor` stepRules'tan çağrılır, işlemleri yöneticinin kasasıyla `act()` üzerinden yapar.
 - `server/rules.js`: `act(world, nation, a, args, session|null) -> {ok,err?,data?}` (sim işlemlerini sim'e yönlendirir; AI de bunu çağırır), `stepRules(world, dt)`, `createNation(world, {name,color,emblem,isAI,personality,accountId})`, `addMoney(world,nation,amount)`, `addScore(world,nation,amount)`, `repChange(world,nation,d)`, `buildingDestroyed(world, nation, building, attackerNationId)` (hq ise yenilgi: ganimet LOOT_RATIO, savaş biter, DEFEAT_SHIELD, karargâh yarı canla ayağa kalkar), `ensureAICount(world)`.
 - `server/ai/nationAI.js`: `stepNationAI(world, dt)` stratejik AI (inşa, büyüme, yatırım, diplomasi, savaş, baskın).

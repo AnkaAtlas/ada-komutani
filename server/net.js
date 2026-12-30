@@ -50,7 +50,7 @@ export const mine = (n) => ({
 
 export function createNetServer({ world, sim, auth, log = console.error }) {
   const nationDirty = new Set(), meDirty = new Set(), lastNation = new Map(), lastSummary = new Map(); let sumAt = 0, errs = 0;
-  world.news ||= []; world.chat ||= [];
+  world.news ||= []; world.chat ||= []; let admin = null;
   const guard = (what, f) => { try { return f(); } catch (e) { if (errs++ < 200) log(`[${what}]`, e); return undefined; } };
   const raw = (s, str, lossy) => {
     const ws = s.ws; if (ws.readyState !== 1) return; const b = ws.bufferedAmount;
@@ -73,7 +73,7 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
     /** Beklemeden yayınla: ada el değiştirirken sıra önemlidir */ nationNow(n) { nationDirty.delete(n.id); lastNation.set(n.id, performance.now()); all({ t: 'nation', n: detail(world, n) }); },
   };
 
-  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power, gov: govView(c) })) }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
+  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power, gov: govView(c), units: c === n ? undefined : c.units })) }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
   /** Birleştirilmiş yayınlar; her tikte çağrılır. */
   function flush() {
     const now = performance.now();
@@ -124,7 +124,7 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
     if (m.t === 'chat') return chat(s, m);
     if (m.t === 'act') {
       const id = num(m.id, 1e15) ? m.id : 0; if (!s.actOk()) return s.send({ t: 'res', id, ok: false, err: 'Çok hızlı işlem yapıyorsun, biraz bekle' });
-      const r = act(world, world.nations.get(s.nationId), m.a, m.args, s); s.send({ t: 'res', id, ok: !!r.ok, err: r.err, data: r.data });
+      const r = m.a === 'admin' ? (admin ? admin.handle(s, m.args) : { ok: false, err: 'Yönetim kapalı' }) : act(world, world.nations.get(s.nationId), m.a, m.args, s); s.send({ t: 'res', id, ok: !!r.ok, err: r.err, data: r.data });
     }
   }
   function onConnection(ws) {
@@ -138,5 +138,10 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
       if (m.t !== 'auth') return; const acc = auth.verify(m.token); if (!acc) return deny(ws, 'Oturum geçersiz.'); clearTimeout(timer); s = guard('giriş', () => join(ws, acc, m.token)) || null; if (!s) ws.close();
     });
   }
-  return { onConnection, flush, snapshots, dropToken(th) { for (const s of [...world.sessions.values()]) if (s.tokenHash === th) { leave(s); s.ws.close(4000, 'logout'); } }, closeAll() { for (const s of [...world.sessions.values()]) { leave(s); s.ws.terminate(); } } };
+  return {
+    onConnection, flush, snapshots, setAdmin(a) { admin = a; },
+    kick(id, why) { const s = world.sessions.get(id); if (!s) return; s.send({ t: 'kicked', err: why }); leave(s); s.ws.close(4001, 'kicked'); },
+    /** Oyun sıfırlanırken herkesi çıkarır ve yayın önbelleklerini boşaltır */
+    reset(accounts) { for (const s of [...world.sessions.values()]) { s.send({ t: 'reset', accounts }); leave(s); s.ws.close(4010, 'reset'); } nationDirty.clear(); meDirty.clear(); lastNation.clear(); lastSummary.clear(); },
+    dropToken(th) { for (const s of [...world.sessions.values()]) if (s.tokenHash === th) { leave(s); s.ws.close(4000, 'logout'); } }, closeAll() { for (const s of [...world.sessions.values()]) { leave(s); s.ws.terminate(); } } };
 }

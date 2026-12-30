@@ -42,7 +42,7 @@ function goalOf(world, c, g) {
     else { const u = have.filter((b) => b.level < MAX_BUILDING_LEVEL && b.doneAt <= t).sort((a, b) => a.level - b.level)[0]; if (u) L.push({ s: d.max + u.level * 2 + k, up: u }); }
   });
   L.sort((a, b) => a.s - b.s); const q = L[0]; if (!q) return g.only && g.prio.length ? null : nextGoal(world, c, { hqCap: MAX_HQ });
-  if (q.type && BUILDINGS[q.type].power < 0 && prod < use - BUILDINGS[q.type].power && plants < BUILDINGS.power.max) return { type: 'power' }; return q;
+  if (q.type && BUILDINGS[q.type].power < 0 && prod < use - BUILDINGS[q.type].power && plants < BUILDINGS.power.max) return { type: 'power' }; if (q.type && BUILDINGS[q.type].power < 0 && prod < use - BUILDINGS[q.type].power && lv >= BUILDINGS.nuclear.hq && c.buildings.filter((b) => b.type === 'nuclear').length < BUILDINGS.nuclear.max) return { type: 'nuclear' }; return q;
 }
 const usd = (v) => Math.ceil(v).toLocaleString('tr-TR');
 function decide(world, c, g) {

@@ -6,6 +6,7 @@ import { marketImpact } from './market.js';
 
 export const OFFER_LIFE = 120, OFFER_COOLDOWN = 60, REJECT_COOLDOWN = 180, TRUCE = 180, MAX_ALLIES = 6, AFK_CEASEFIRE = 600;
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
+export const resetDiplomacy = (world) => cools.delete(world);
 const cools = new WeakMap(); // world -> Map("tür:kimden:kime" -> bitiş)
 const coolMap = (w) => { let m = cools.get(w); if (!m) cools.set(w, m = new Map()); return m; };
 const cooling = (w, k) => Math.max(0, Math.ceil((coolMap(w).get(k) || 0) - w.time));

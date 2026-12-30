@@ -52,7 +52,7 @@ test('doldurma: sırayla FILL_TIME, fiyat sıradakileri sayar, karışık sıra 
 test('yükseltme, tamir, birlik, araştırma, silah', () => {
   const w = world(), n = human(w); n.money = 1e6; good(act(w, n, 'upgrade', { bid: 1 })); assert.equal(hqOf(n).level, 2); assert.equal(hqOf(n).maxHp, Math.round(3000 * 1.6));
   bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1 }), /Kışla/); good(act(w, n, 'build', { type: 'barracks', ...findPlace(n, 'barracks') })); bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1 }), /Çalışan/); w.time += 20;
-  good(act(w, n, 'buyUnit', { type: 'rifleman', count: 5 })); assert.equal(n.units.rifleman, 5); bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 90 }), /Stok/); bad(act(w, n, 'buyUnit', { type: 'cargo', count: 1 })); bad(act(w, n, 'buyUnit', { type: 'fighter', count: 1 }), /seviye/);
+  good(act(w, n, 'buyUnit', { type: 'rifleman', count: 5 })); assert.equal(n.units.rifleman, 5); bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1e7 })); bad(act(w, n, 'buyUnit', { type: 'cargo', count: 1 })); bad(act(w, n, 'buyUnit', { type: 'fighter', count: 1 }), /seviye/);
   good(act(w, n, 'sellUnit', { type: 'rifleman', count: 5 })); assert.equal(n.units.rifleman, undefined);
   const b = hqOf(n); bad(act(w, n, 'repair', { bid: 1 })); b.hp = b.maxHp / 2; const half = R.repairCost(b); b.hp = b.maxHp * 0.75; assert.ok(Math.abs(R.repairCost(b) - half / 2) <= 1); good(act(w, n, 'repair', { bid: 1 })); assert.equal(b.hp, b.maxHp);
   good(act(w, n, 'research', { branch: 'air' })); assert.equal(n.research.air, 1); good(act(w, n, 'buyWeapon', { id: 'rpg' })); bad(act(w, n, 'buyWeapon', { id: 'rpg' })); bad(act(w, n, 'buyWeapon', { id: 'tank_cannon' }));

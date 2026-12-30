@@ -2,7 +2,7 @@
 import { BUILDINGS, GOV } from '../../../../shared/config.js';
 import { h, bIcon, button, stepper, segmented, sync, setText, setAttr, setOff, show, money, num, dur, signed, flag, setFlag } from '../dom.js';
 
-const GROUPS = [['Ekonomi', ['oil', 'power', 'industry', 'satellite']], ['Savunma', ['bunker', 'flak', 'coastgun', 'sam', 'radar']], ['Ordu', ['barracks', 'warfactory', 'port', 'helipad', 'airbase']], ['Merkez', ['hq']]];
+const GROUPS = [['Ekonomi', ['oil', 'market', 'fishery', 'hotel', 'industry', 'mine', 'bank', 'power', 'nuclear']], ['Savunma', ['bunker', 'flak', 'coastgun', 'sam', 'radar']], ['Ordu', ['barracks', 'warfactory', 'port', 'helipad', 'airbase']], ['Merkez', ['hq', 'satellite']]];
 const REST = Object.keys(BUILDINGS).filter((t) => !GROUPS.some(([, l]) => l.includes(t))); if (REST.length) GROUPS[3][1].push(...REST);
 export default {
   id: 'gov', name: 'Yöneticiler', icon: 'gov', keys: ['me', 'nation', 'nations', 'relations'],

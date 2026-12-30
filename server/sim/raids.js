@@ -1,6 +1,6 @@
 // Baskınlar: stoktan düşer, yolda soyut; hedef izleniyorsa gerçek varlıklarla, yoksa soyut savaş. Kalanlar stoğa döner.
 import { UNITS, UNIT_TYPES, BUILDINGS, DEFENSE, researchMul } from '../../shared/config.js';
-import { atWar, isShielded, isActive, relStatus, rootOf, rootId } from '../world.js';
+import { atWar, isShielded, isActive, relStatus, relation, rootOf, rootId } from '../world.js';
 import { hqLevel } from '../../shared/terrain.js';
 import { simOf, addEnt, removeEnt, stock, rnd, F, seenBy } from './state.js';
 import { groundY, natInfo, buildingAt, pushOut } from './collide.js';
@@ -21,28 +21,36 @@ const total = (r) => { let n = 0; for (const t in r.units) n += r.units[t]; retu
 const owner = (world, id) => { const n = rootOf(world, world.nations.get(id)), p = n && !n.isAI ? simOf(world).players.get(n.accountId) : null; return p || null; };
 
 /** Birlikleri stoktan düşüp filoyu yola çıkarır; {err} ya da filo */
-function launch(world, S, n, to, want, kind) {
+function launch(world, S, n, to, want, kind, least = 35) {
   const units = {}; let sum = 0; for (const [t, c] of Object.entries(want || {})) { if (!c) continue; if (!OK_TYPES.has(t) || !Number.isSafeInteger(c) || c < 0) return { err: 'Geçersiz birlik' }; if ((n.units[t] || 0) < c) return { err: `Stokta yeterli ${UNITS[t].name} yok` }; units[t] = c; sum += c; }
   if (!sum) return { err: 'Birlik seçilmedi' };
   for (const t in units) stock(world, n, t, -units[t]);
-  const d = Math.hypot(to.x - n.x, to.z - n.z), slow = Object.keys(units).some((t) => UNITS[t].branch !== 'air'), travel = Math.max(35, Math.min(260, d / (slow ? 26 : units.heli ? 60 : 130)));
+  const d = Math.hypot(to.x - n.x, to.z - n.z), slow = Object.keys(units).some((t) => UNITS[t].branch !== 'air'), travel = Math.max(least, Math.min(260, d / (slow ? 26 : units.heli ? 60 : 130)));
   const r = { id: S.raidId++, kind, from: n.id, to: to.id, units, state: 'out', t0: world.time, t1: world.time + travel, travel, x: n.x, z: n.z, ents: [], real: false, until: 0, razed: 0, dirty: true, tick: 0, sent: sum }; S.raids.push(r); return r;
 }
-/** Müttefike asker: varınca onun ordusuna katılır. İttifak yolda bozulursa filo geri döner */
+/** Asker gönderme: kendi başka adana konuşlanır, müttefik ya da barıştaki devletin ordusuna katılır. İlişki yolda bozulursa filo geri döner */
 export function startAid(world, n, args) {
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'ally') return err('Asker yalnız müttefikine gönderilir'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
-  const r = launch(world, S, n, to, args.units, 'aid'); if (r.err) return err(r.err); banner(world, to.id, 'Yardım yolda', `${n.name} sana ${listOf(r.units)} gönderdi. Tahmini varış: ${Math.round(r.travel)} sn`, 'good'); return ok({ id: r.id, eta: r.t1 });
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); const st = relStatus(world, n.id, to.id); if (st === 'war' || st === 'enemy') return err('Düşmanına asker verilmez: baskın gönder'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
+  const r = launch(world, S, n, to, args.units, 'aid'); if (r.err) return err(r.err); r.was = st; if (st !== 'self') banner(world, to.id, 'Yardım yolda', `${n.name} sana ${listOf(r.units)} gönderdi. Tahmini varış: ${Math.round(r.travel)} sn`, 'good'); return ok({ id: r.id, eta: r.t1 });
 }
 const listOf = (u) => Object.entries(u).filter(([, c]) => c > 0).map(([t, c]) => `${c} ${UNITS[t].name}`).join(', ');
+/** Kendi adasındaki birlikleri ana adaya çağırır (dönüş yolundaki filo olarak) */
+export function pullBack(world, n, args) {
+  const S = simOf(world), c = world.nations.get(args.from); if (!c || c.owner !== n.id) return err('Bu ada senin değil'); const units = {}; let sum = 0; for (const t in c.units) if (OK_TYPES.has(t) && c.units[t] > 0) { units[t] = c.units[t]; sum += units[t]; } if (!sum) return err('Bu adada askerin yok');
+  for (const t in units) stock(world, c, t, -units[t]); const travel = Math.max(20, Math.min(200, Math.hypot(c.x - n.x, c.z - n.z) / 26));
+  S.raids.push({ id: S.raidId++, kind: 'home', from: n.id, to: c.id, units, state: 'return', t0: world.time, t1: world.time + travel, travel, x: c.x, z: c.z, sx: c.x, sz: c.z, ents: [], real: false, until: 0, razed: 0, dirty: true, tick: 0, sent: sum }); return ok({ count: sum, eta: world.time + travel });
+}
+const aidOk = (world, r) => { const st = relStatus(world, r.from, r.to); return st === r.was || st === 'ally'; };
 function deliver(world, S, r, from, to) {
-  const dst = rootOf(world, to), text = listOf(r.units); let v = 0; for (const t in r.units) if (r.units[t] > 0) { stock(world, dst, t, r.units[t]); v += r.units[t] * UNITS[t].cost; } r.units = {}; finish(world, S, r, true); world.out.me(dst); world.out.me(from);
+  const mine = to.owner === from.id, dst = mine ? to : rootOf(world, to), text = listOf(r.units); let v = 0; for (const t in r.units) if (r.units[t] > 0) { stock(world, dst, t, r.units[t]); v += r.units[t] * UNITS[t].cost; } r.units = {}; finish(world, S, r, true); world.out.me(dst); world.out.me(from);
+  if (mine) return banner(world, from.id, 'Askerlerin yerleşti', `${text}, ${to.name} adasını savunuyor.`, 'good');
   if (dst.isAI && dst.brain?.mood) dst.brain.mood[from.id] = Math.min(1, (dst.brain.mood[from.id] || 0) + v / (2500 * hqLevel(dst)));
-  banner(world, dst.id, 'Müttefik askerleri geldi', `${from.name} gönderdi: ${text}. Artık senin ordundalar.`, 'good'); banner(world, from.id, 'Askerlerin ulaştı', `${text}, ${dst.name} ordusuna katıldı.`, 'good'); world.out.news(`${from.name}, müttefiki ${dst.name} için asker gönderdi.`, 'ally', [from.id, dst.id]);
+  banner(world, dst.id, 'Yardım ulaştı', `${from.name} gönderdi: ${text}. Artık senin ordundalar.`, 'good'); banner(world, from.id, 'Askerlerin ulaştı', `${text}, ${dst.name} ordusuna katıldı.`, 'good'); world.out.news(`${from.name}, ${dst.name} devletine asker gönderdi.`, 'ally', [from.id, dst.id]);
 }
 export function startRaid(world, n, args) {
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (!atWar(world, n.id, to.id)) return err('Baskın için etkin savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'war') return err('Baskın için savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
   if (tooMany(S, n)) return err('Çok fazla filo yolda');
-  const r = launch(world, S, n, to, args.units, 'raid'); if (r.err) return err(r.err); const { travel } = r;
+  const r = launch(world, S, n, to, args.units, 'raid', Math.max(35, relation(world, n.id, to.id).warAt - world.time + 3)); /* hazırlık sürerken yola çıkabilir, savaş başlayınca varır */ if (r.err) return err(r.err); const { travel } = r;
   world.out.news(`${n.name}, ${to.name} üzerine baskın başlattı!`, 'war', [n.id, to.id]); banner(world, to.id, 'Baskın geliyor!', `${n.name} kuvvetleri adana yöneldi. Tahmini varış: ${Math.round(travel)} sn`); return ok({ id: r.id, eta: r.t1 });
 }
 /** Gemiyle yolculuk: savaş gerekmez, stoktan bir çıkarma gemisi kullanır, varınca gemi döner */
@@ -71,7 +79,7 @@ export function stepRaids(world, dt) {
   const S = simOf(world), now = world.time;
   for (let i = S.raids.length - 1; i >= 0; i--) {
     const r = S.raids[i]; if (!r) continue; /* fetih sırasında liste kısalabilir */ const from = world.nations.get(r.from), to = world.nations.get(r.to); if (!from) { convoyDown(world, r); for (const e of r.ents) removeEnt(world, e); S.raids.splice(i, 1); continue; }
-    if (r.state !== 'return' && (!to || (r.kind === 'aid' ? relStatus(world, r.from, r.to) !== 'ally' : r.kind !== 'trip' && (!atWar(world, r.from, r.to) || isShielded(world, to))))) { if (r.state !== 'leave') { retreat(world, r); } }
+    if (r.state !== 'return' && (!to || (r.kind === 'aid' ? !aidOk(world, r) : r.kind !== 'trip' && ((r.state === 'out' ? relStatus(world, r.from, r.to) !== 'war' : !atWar(world, r.from, r.to)) || isShielded(world, to))))) { if (r.state !== 'leave') { retreat(world, r); } }
     if (!total(r)) { finish(world, S, r); continue; }
     if (r.state === 'return') { const k = Math.min(1, (now - r.t0) / Math.max(0.1, r.t1 - r.t0)); r.x = r.sx + (from.x - r.sx) * k; r.z = r.sz + (from.z - r.sz) * k; if (k >= 1) finish(world, S, r); continue; }
     if (r.state === 'out') {

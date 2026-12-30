@@ -48,8 +48,16 @@ export const BUILDINGS = {
   helipad:    { name: 'Helikopter Pisti', desc: 'Helikopter üretir ve ikmal eder.', w: 2, d: 2, h: 1, hp: 800, cost: 6000, hq: 3, income: 0, power: -2, max: 2, time: 16, cat: 'air' },
   airbase:    { name: 'Hava Üssü',        desc: 'Pist, hangar ve kule. Uçakları üretir. Uzun bir düzlük ister.', w: 3, d: 12, h: 10, hp: 2600, cost: 12000, hq: 3, income: 0, power: -5, max: 1, time: 30, cat: 'air' },
   sam:        { name: 'SAM Bataryası',    desc: 'Güdümlü füzeyle uzak hava hedeflerini vurur.', w: 1, d: 1, h: 5, hp: 800, cost: 7500, hq: 3, income: 0, power: -4, max: 6, time: 18, cat: 'defense' },
+  market:     { name: 'Çarşı',            desc: 'Dükkânlar ve pazar. Ucuzdur, petrolden çok kazandırır.', w: 1, d: 1, h: 8, hp: 500, cost: 1100, hq: 1, income: 100, power: -1, max: 6, time: 10, cat: 'economy' },
+  fishery:    { name: 'Balıkçı İskelesi', desc: 'Enerji harcamadan gelir sağlar. Kıyıya kurulmalıdır.', w: 1, d: 1, h: 8, hp: 450, cost: 950, hq: 1, income: 85, power: 0, max: 6, time: 10, cat: 'economy', coastal: true },
+  hotel:      { name: 'Tatil Köyü',       desc: 'Turistler iyi para bırakır. Çok yer ister.', w: 2, d: 2, h: 16, hp: 1100, cost: 5200, hq: 2, income: 420, power: -4, max: 4, time: 20, cat: 'economy' },
+  mine:       { name: 'Altın Madeni',     desc: 'Pahalıdır ama en yüksek geliri verir.', w: 2, d: 2, h: 14, hp: 1400, cost: 12500, hq: 3, income: 950, power: -7, max: 3, time: 28, cat: 'economy' },
+  bank:       { name: 'Banka',            desc: 'Tek karede yüksek gelir: dar adalar için.', w: 1, d: 1, h: 10, hp: 900, cost: 8500, hq: 4, income: 600, power: -3, max: 3, time: 24, cat: 'economy' },
+  nuclear:    { name: 'Nükleer Santral',  desc: 'Yedi enerji santraline bedel güç üretir. Yıkılırsa patlar, çevresindeki her şeye ağır hasar verir.', w: 2, d: 2, h: 21, hp: 2600, cost: 7500, hq: 3, income: 0, power: 100, max: 2, time: 40, cat: 'economy' },
   satellite:  { name: 'Uydu Merkezi',     desc: 'Casus uydu geçişi yaptırır: hedef devletin bilgilerini açar.', w: 2, d: 2, h: 14, hp: 900, cost: 18000, hq: 4, income: 0, power: -6, max: 1, time: 30, cat: 'core' },
 };
+/** Nükleer santral yıkılınca: yarıçap (m), merkezde binaya ve birliğe hasar */
+export const MELTDOWN = { r: 75, building: 1100, unit: 260 };
 export const BUILDING_TYPES = Object.keys(BUILDINGS);
 export const MAX_BUILDING_LEVEL = 3;
 export const buildingLevelMul = (level) => 1 + 0.6 * (level - 1); // gelir, enerji üretimi, hp, savunma hasarı

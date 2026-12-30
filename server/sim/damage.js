@@ -1,5 +1,5 @@
 // Hasar, ölüm, ödül, asist, seri; patlama alanı; bina hasarı.
-import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY, INFANTRY_SHARE } from '../../shared/config.js';
+import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY, INFANTRY_SHARE, MELTDOWN } from '../../shared/config.js';
 import { yawTo } from '../../shared/geom.js';
 import { canDamage, nationAt, relStatus } from '../world.js';
 import { simOf, removeEnt, stock, queryUnits, emitBoom } from './state.js';
@@ -95,7 +95,13 @@ export function damageBuilding(world, n, b, dmg, fromNationId, src = null) {
   b.hp = 0; emitBoom(world, p.x, p.y + BUILDINGS[b.type].h / 2, p.z, 14 + BUILDINGS[b.type].w * 6, 'building');
   const k = P(world, src?.pid); if (k) { reward(world, k, b.type === 'hq' ? 1500 : 60 + BUILDINGS[b.type].cost * 0.1, `${BUILDINGS[b.type].name} yıkıldı`, p); toKill(world, k, n, b, src); }
   deps.event(world, world.nations.get(fromNationId), 'raze'); const r = src?.ref || null; if (r) r.razed = (r.razed || 0) + 1;
-  deps.buildingDestroyed(world, n, b, fromNationId); simOf(world).nat.delete(n.id); world.out.nation(n); return d;
+  deps.buildingDestroyed(world, n, b, fromNationId); simOf(world).nat.delete(n.id); world.out.nation(n); if (b.type === 'nuclear') meltdown(world, n, p, fromNationId); return d;
+}
+/** Nükleer santral patlaması: komşu binalara ve yakındaki bütün birliklere, iki tarafa da */
+function meltdown(world, n, p, from) {
+  const S = simOf(world), R = MELTDOWN.r; emitBoom(world, p.x, p.y + 10, p.z, R, 'building'); for (const q of S.players.values()) { const e = world.ents.get(q.session.vehId || q.session.entId); if (e && (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < 4e6) q.session.send({ t: 'banner', title: 'Nükleer santral patladı', text: `${n.name} adasındaki santral yıkıldı.`, kind: 'war' }); }
+  for (const e of queryUnits(S, p.x, p.z, R + 20, []).slice()) { const d = Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z); if (d < R && e.hp > 0 && !e.removed) hurt(world, e, MELTDOWN.unit * (1 - d / R) * (e.armor === 'flesh' ? 1 : 4), null); }
+  for (const o of n.buildings.slice()) { const q = buildingAt(n, o), d = Math.hypot(q.x - p.x, q.z - p.z); if (d < R && o.hp > 0) damageBuilding(world, n, o, MELTDOWN.building * (1 - d / R), from, null); }
 }
 function toKill(world, k, n, b, src) { world.out.near(n.x, n.z, 5000, { t: 'kill', by: k.session.name, victim: BUILDINGS[b.type].name, w: src.wid || '', byN: k.session.nationId, vicN: n.id }); }
 

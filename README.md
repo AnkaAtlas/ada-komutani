@@ -29,15 +29,21 @@ Fetih: savaştığın devletin karargâhını yıkarsan adası binalarıyla seni
 Filo: Tablet > Ordu > Baskın ekranından piyadeyle birlikte savaş gemisi ve uçak gönder. Yoldayken **İzle** ile gemideki askerlerini gör ya da **Gemiye bin** ile onlarla karaya çık. Çıkarma gemin varsa haritada bir ada seçip **Gemiyle git**.
 Yöneticiler: ele geçirdiğin adaya Tablet > **Yöneticiler** ekranından yönetici ata. Kasasına para gönder ya da dakikalık ödeme bağla, önce hangi binaları kuracağını sırayla seç. Yönetici yalnız kendi kasasını harcar; hasarı onarır, kurar, yükseltir, denizi doldurur.
 İşaretler: **N** baktığın yeri işaretler, haritada sağ tık da aynı işi yapar. İşaret mini haritada, pusulada ve sahada görünür; müttefiklerin iki dakika görür (Ayarlar'dan kapatılır).
+Gelir binaları: çarşı, balıkçı iskelesi (kıyıya), tatil köyü, sanayi, altın madeni ve banka. Nükleer santral yedi enerji santrali kadar güç üretir; yıkılırsa çevresindeki binaları da götürür.
 Para: Tablet > **Görevler** ekranındaki üç dönen görev ve ticaret seferleri ek kazanç sağlar.
 Cepheye piyade: Tablet > Ordu > **Cephe**. Vurdukları her askerin ödülünün yarısı senindir. Baskını ya da cephedeki birliğini **İzle** düğmesiyle uzaktan seyredebilirsin (Boşluk: sıradaki birlik, F: bitir).
 Müttefik üssüne gitmek için: Tablet > Diplomasi > müttefikini seç > **Üssüne git**. Orada müttefikinin düşmanlarıyla, sen onlarla savaşta olmasan da çatışabilirsin; onun fabrikasından kendi aracını çıkarabilirsin.
-Müttefike asker: aynı ekranda **Asker gönder**. Birlikler varınca müttefikinin ordusuna katılır ve geri gelmez; yoldayken geri çağırabilirsin.
+Asker gönderme: Tablet > Ordu > **Asker gönder**. Hedef olarak istediğin adayı seç; sayı sınırı yok, stoğun kadar gönderirsin. Kendi adana yerleşip onu savunurlar (geri çekebilirsin), müttefik ya da barıştaki devletin ordusuna katılırlar (geri gelmezler) ya da saldırırlar (savaş açman gerekir).
 Yağmur görüntüsünü kapatmak için: Tablet > Ayarlar > Görüntü > **Yağmur görüntüsü**. Yalnız senin ekranını etkiler.
 Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
 
 ## Kayıtlar
 Hesaplar ve devletler `data/ada.db` içindedir. Yedek almak için sunucuyu kapatıp `data` klasörünü kopyala. **Bu klasörü silersen hesaplar gider.**
+
+## Yönetim paneli
+Tablet > **Yönetim**. Açılması için sunucu bilgisayarında `data/yonetim.txt` dosyasına bir şifre yaz (ya da `ADA_YONETIM` değişkenini ver); dosya yoksa panel kapalıdır ve `data/` depoya yüklenmez.
+Panelden oyuncuya para verilir ya da alınır, oyuncu çıkarılır, duyuru yapılır, hava değiştirilir, savaşlar bitirilir, yedek alınır ve **bütün oyun sıfırlanır**.
+Sıfırlamadan önce `data/yedek/` klasörüne kendiliğinden yedek alınır. Geri dönmek için sunucuyu kapat, `data/ada.db` yerine yedek dosyayı koy (varsa `ada.db-wal` ve `ada.db-shm` dosyalarını kaldır) ve yeniden başlat.
 
 ## Geliştirme
 `npm test` testler · `npm run dev` + `npm run server` geliştirme · sayılar ve denge `shared/config.js` · modeller `tools/blender/` · mimari `docs/CONTRACT.md`

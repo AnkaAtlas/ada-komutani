@@ -33,7 +33,7 @@ Dört dokuda da `flipY=false`. Aynı bilgi GLB içinde `material.extras` (`userD
 - Boş düğümler: `L0_flag` (hq: direk tepesi; bayrak buradan +X'e uzanır, üst kenarı düğümde, önerilen 3.0 x 1.9 m), `L0_smoke`, `L0_smoke2` (baca ağzı: power, industry, oil).
 - `b_scaffold` 20x20 m tabanlıdır, tabana göre x/z ölçekle.
 - Zemin platformlarının üst yüzü L0 y=0.12, L1 0.17, L2 0.30 (uzak titreşimi önler). Hava üssü yüzeyi dümdüz: L0 y=0.05, L1 0.10, L2 0.30.
-- L2 daima tek `L2_body` (hareketli parçalar gövdeye gömülü). Üretim: `bash tools/blender/base_all.sh [ad]`, atlas: `base_atlas.py`, zemin: `base_ground.py`, denetim: `base_check.py`.
+- L2 daima tek `L2_body` (hareketli parçalar gövdeye gömülü). Üretim: `bash tools/blender/base_all.sh [ad]`, gelir binaları ve nükleer santral `base_econ.py`, atlas: `base_atlas.py`, zemin: `base_ground.py`, denetim: `base_check.py`.
 
 ## Zemin dokuları (flipY=true, RepeatWrapping, normalScale (1,1))
 Önerilen döşeme kenarı: sand 5 m, grass 4 m, rock 7 m, concrete 5 m, asphalt 5 m. Uzak tekrar için ikinci ölçekte (x0.13) renk karışımı önerilir. `waternormals` 12-40 m, iki katman. `foam` gri tonlu maske. `smoke/flash/spark.png` düz (premultiplied olmayan) alfa.

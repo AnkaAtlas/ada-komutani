@@ -10,6 +10,7 @@ import { TICK_RATE, SNAP_RATE } from '../shared/config.js';
 import { createWorld } from './world.js';
 import { openDb } from './db.js';
 import { createAuth } from './auth.js';
+import { createAdmin } from './admin.js';
 import { createNetServer } from './net.js';
 import { stepRules, ensureAICount, STOCK_CAP } from './rules.js';
 import { initMarket } from './market.js';
@@ -45,7 +46,7 @@ export const lanAddresses = () => Object.values(networkInterfaces()).flat().filt
 /** Baskında ya da sürülmekte olan birlikler; ani çökmede kaybolmasınlar diye düzenli kayda stoktaymış gibi yazılır. */
 function unitsAfield(world) {
   const S = world.simState, m = new Map(); if (!S) return m; const add = (id, t, k) => { if (!(k > 0)) return; let o = m.get(id); if (!o) m.set(id, o = {}); o[t] = (o[t] || 0) + k; };
-  for (const r of S.raids || []) for (const t in r.units) add(r.from, t, r.units[t]); for (const a of S.armies?.values() || []) add(a.nationId, 'rifleman', a.ents.filter((e) => !e.removed).length);
+  for (const r of S.raids || []) for (const t in r.units) add(r.from, t, r.units[t]); for (const a of S.armies?.values() || []) add(a.nationId, 'rifleman', a.ents.filter((e) => !e.removed).length + (a.wait || 0));
   for (const u of S.units || []) if (Object.hasOwn(STOCK_CAP, u.type) && u.owner && !u.removed && !u.lost && u.role !== 'raid' && u.role !== 'garrison' && (u.driver || u.role === 'parked')) add(u.owner, u.type, 1); return m;
 }
 
@@ -55,7 +56,7 @@ export async function startServer({ port = 3000, dataDir = join(ROOT, 'data'), q
   const world = createWorld(), db = openDb(dataDir); let net, timer = 0, closing = null; const http = createServer();
   try {
     db.load(world); world.simApi = sim; world.startedAt = world.time;
-    const auth = createAuth({ world, db, limits, onLogout: (th) => net.dropToken(th) }); net = createNetServer({ world, sim, auth }); initMarket(world); ensureAICount(world); db.save(world);
+    const auth = createAuth({ world, db, limits, onLogout: (th) => net.dropToken(th) }); net = createNetServer({ world, sim, auth }); net.setAdmin(createAdmin({ world, db, dataDir, net, log: quiet ? () => {} : console.log })); initMarket(world); ensureAICount(world); db.save(world);
     const files = createStatic(resolve(distDir));
     http.on('request', (req, res) => {
       const path = (req.url || '/').split('?')[0]; if (path.startsWith('/api/')) return void auth.handle(req, res, path);
