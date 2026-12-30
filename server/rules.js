@@ -205,7 +205,7 @@ function cleanSimArgs(world, n, a, g, session) {
   if (!g.units || typeof g.units !== 'object' || Array.isArray(g.units)) return { err: 'Birlik seçilmedi' };
   const units = {}; for (const t of Object.keys(g.units).slice(0, 20)) {
     const c = g.units[t]; if (c === 0) continue; if (!own(UNITS, t) || !UNITS[t].from) return { err: 'Bilinmeyen birlik' };
-    if (!posInt(c, 1000)) return { err: BAD_AMOUNT }; if ((n.units[t] || 0) < c) return { err: `Stokta yeterli ${UNITS[t].name} yok` }; units[t] = c;
+    if (!posInt(c, MAX_AMOUNT)) return { err: BAD_AMOUNT }; if ((n.units[t] || 0) < c) return { err: `Stokta yeterli ${UNITS[t].name} yok` }; units[t] = c;
   }
   return Object.keys(units).length ? { args: { to: g.to, units } } : { err: 'Birlik seçilmedi' };
 }

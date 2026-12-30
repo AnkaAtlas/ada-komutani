@@ -9,7 +9,11 @@ import { damageBuilding } from './damage.js';
 import { seaPath, pathAt, convoyUp, convoyDown, stepConvoy, stepDecks, HIRED_MAX } from './convoy.js';
 import { stepRiders, landRiders } from './players.js';
 
-export const MAX_RAIDS = 3, MAX_RAID_UNITS = 80, ATTACK_TIME = 210;
+/** Oyuncunun filo ve birlik sayısı sınırsızdır (stoğu kadar). AI_RAIDS yalnız yapay zekâ devletleri için; FIELD: bir adada aynı anda sahaya inen baskın birliği, fazlası sırasını gemide bekler */
+export const AI_RAIDS = 3, ATTACK_TIME = 210, FIELD = 150;
+const tooMany = (S, n) => n.isAI && S.raids.filter((r) => r.from === n.id).length >= AI_RAIDS;
+/** Kalabalık baskına, bütün dalgaları çıkarabilsin diye daha uzun süre */
+const attackTime = (r) => ATTACK_TIME * Math.max(1, r.sent / 80);
 const OK_TYPES = new Set(UNIT_TYPES.filter((t) => t !== 'cargo')), SLOTS = { rifleman: 1, jeep: 3, apc: 5, tank: 6 }, HOLD = 14;
 const LIM = { soldier: 14, land: 6, sea: 6, air: 4 }, WATCH = 2000;
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
@@ -19,14 +23,14 @@ const owner = (world, id) => { const n = rootOf(world, world.nations.get(id)), p
 /** Birlikleri stoktan düşüp filoyu yola çıkarır; {err} ya da filo */
 function launch(world, S, n, to, want, kind) {
   const units = {}; let sum = 0; for (const [t, c] of Object.entries(want || {})) { if (!c) continue; if (!OK_TYPES.has(t) || !Number.isSafeInteger(c) || c < 0) return { err: 'Geçersiz birlik' }; if ((n.units[t] || 0) < c) return { err: `Stokta yeterli ${UNITS[t].name} yok` }; units[t] = c; sum += c; }
-  if (!sum) return { err: 'Birlik seçilmedi' }; if (sum > MAX_RAID_UNITS) return { err: `Bir seferde en çok ${MAX_RAID_UNITS} birlik` };
+  if (!sum) return { err: 'Birlik seçilmedi' };
   for (const t in units) stock(world, n, t, -units[t]);
   const d = Math.hypot(to.x - n.x, to.z - n.z), slow = Object.keys(units).some((t) => UNITS[t].branch !== 'air'), travel = Math.max(35, Math.min(260, d / (slow ? 26 : units.heli ? 60 : 130)));
   const r = { id: S.raidId++, kind, from: n.id, to: to.id, units, state: 'out', t0: world.time, t1: world.time + travel, travel, x: n.x, z: n.z, ents: [], real: false, until: 0, razed: 0, dirty: true, tick: 0, sent: sum }; S.raids.push(r); return r;
 }
 /** Müttefike asker: varınca onun ordusuna katılır. İttifak yolda bozulursa filo geri döner */
 export function startAid(world, n, args) {
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'ally') return err('Asker yalnız müttefikine gönderilir'); if (S.raids.filter((r) => r.from === n.id).length >= MAX_RAIDS) return err(`Denizde en çok ${MAX_RAIDS} filon olabilir`);
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'ally') return err('Asker yalnız müttefikine gönderilir'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
   const r = launch(world, S, n, to, args.units, 'aid'); if (r.err) return err(r.err); banner(world, to.id, 'Yardım yolda', `${n.name} sana ${listOf(r.units)} gönderdi. Tahmini varış: ${Math.round(r.travel)} sn`, 'good'); return ok({ id: r.id, eta: r.t1 });
 }
 const listOf = (u) => Object.entries(u).filter(([, c]) => c > 0).map(([t, c]) => `${c} ${UNITS[t].name}`).join(', ');
@@ -37,13 +41,13 @@ function deliver(world, S, r, from, to) {
 }
 export function startRaid(world, n, args) {
   const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (!atWar(world, n.id, to.id)) return err('Baskın için etkin savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
-  if (S.raids.filter((r) => r.from === n.id).length >= MAX_RAIDS) return err(`Aynı anda en çok ${MAX_RAIDS} baskın`);
+  if (tooMany(S, n)) return err('Çok fazla filo yolda');
   const r = launch(world, S, n, to, args.units, 'raid'); if (r.err) return err(r.err); const { travel } = r;
   world.out.news(`${n.name}, ${to.name} üzerine baskın başlattı!`, 'war', [n.id, to.id]); banner(world, to.id, 'Baskın geliyor!', `${n.name} kuvvetleri adana yöneldi. Tahmini varış: ${Math.round(travel)} sn`); return ok({ id: r.id, eta: r.t1 });
 }
 /** Gemiyle yolculuk: savaş gerekmez, stoktan bir çıkarma gemisi kullanır, varınca gemi döner */
 export function startTrip(world, n, to) {
-  const S = simOf(world); if (!((n.units.landing || 0) >= 1)) return err('Stokta Çıkarma Gemisi yok'); if (S.raids.filter((r) => r.from === n.id).length >= MAX_RAIDS) return err(`Denizde en çok ${MAX_RAIDS} filon olabilir`);
+  const S = simOf(world); if (!((n.units.landing || 0) >= 1)) return err('Stokta Çıkarma Gemisi yok');
   stock(world, n, 'landing', -1); const travel = Math.max(20, Math.min(170, Math.hypot(to.x - n.x, to.z - n.z) / 45)), r = { id: S.raidId++, kind: 'trip', from: n.id, to: to.id, units: { landing: 1 }, state: 'out', t0: world.time, t1: world.time + travel, travel, x: n.x, z: n.z, ents: [], real: false, until: 0, razed: 0, dirty: true, tick: 0, sent: 1 }; S.raids.push(r); return ok({ id: r.id, eta: r.t1 });
 }
 /** Filonun duracağı uzaklık; saldırının ilk dalgası da buradan başlar */
@@ -75,7 +79,7 @@ export function stepRaids(world, dt) {
       const near = seenBy(S, r.x, r.z, r.conv ? 2300 : 1900); if (near && !r.conv && k < 1) convoyUp(world, r, from); else if (!near && r.conv) convoyDown(world, r); if (r.conv) stepConvoy(world, r, dt);
       if (k >= 1 && r.kind === 'trip') { landRiders(world, r, to); convoyDown(world, r); retreat(world, r); continue; }
       if (k >= 1 && r.kind === 'aid') { landRiders(world, r, to); convoyDown(world, r); deliver(world, S, r, from, to); continue; }
-      if (k >= 1) { r.ship0 = !!r.conv; convoyDown(world, r); r.state = 'attack'; r.until = now + ATTACK_TIME; r.dirty = true; r.ang = Math.atan2(r.z - to.z, r.x - to.x); banner(world, r.to, 'Saldırı altındasın!', `${from.name} kuvvetleri kıyılarına ulaştı.`); for (const p of S.players.values()) if (relStatus(world, p.session.nationId, r.to) === 'ally' && rootId(world, r.from) !== p.session.nationId) p.session.send({ t: 'banner', title: 'Müttefikin saldırı altında', text: `${from.name}, ${to.name} adasına çıkıyor. Haritadan üssüne gidip onunla savaşabilirsin.`, kind: 'war' }); }
+      if (k >= 1) { r.ship0 = !!r.conv; convoyDown(world, r); r.state = 'attack'; r.until = now + attackTime(r); r.dirty = true; r.ang = Math.atan2(r.z - to.z, r.x - to.x); if (!r.ship0) { const k = S.raids.filter((q) => q !== r && q.to === r.to && q.state === 'attack').length; r.ang += (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.45; } /* çok filo aynı kıyıya yığılmasın */ banner(world, r.to, 'Saldırı altındasın!', `${from.name} kuvvetleri kıyılarına ulaştı.`); for (const p of S.players.values()) if (relStatus(world, p.session.nationId, r.to) === 'ally' && rootId(world, r.from) !== p.session.nationId) p.session.send({ t: 'banner', title: 'Müttefikin saldırı altında', text: `${from.name}, ${to.name} adasına çıkıyor. Haritadan üssüne gidip onunla savaşabilirsin.`, kind: 'war' }); }
     }
     if (r.state === 'attack' || r.state === 'leave') {
       const seen = seenBy(S, to ? to.x : r.x, to ? to.z : r.z, r.real ? WATCH + 400 : WATCH);
@@ -110,9 +114,10 @@ export function beachPoint(world, n, ang) { // karaya dik iniş: su kıyısı ve
   return { wx: n.x + c * w, wz: n.z + s * w, lx: n.x + c * l, lz: n.z + s * l };
 }
 function materialize(world, S, r, from, to) {
-  r.real = true; r.ents = []; r.out = {}; r.nextWave = world.time + 8; r.ang ??= Math.atan2(from.z - to.z, from.x - to.x); r.fresh = r.until - world.time > ATTACK_TIME - 5; wave(world, S, r, from, to);
+  r.real = true; r.ents = []; r.out = {}; r.nextWave = world.time + 8; r.ang ??= Math.atan2(from.z - to.z, from.x - to.x); r.fresh = r.until - world.time > attackTime(r) - 5; wave(world, S, r, from, to);
 }
 function wave(world, S, r, from, to) {
+  let busy = 0; for (const q of S.raids) if (q.real && q.to === r.to) busy += q.ents.length; if (busy >= FIELD) { r.until += 12; return; } // ada dolu: sıradaki dalgada
   const R0 = standOff(world, from, to, r.fresh), c = Math.cos(r.ang), s = Math.sin(r.ang), cnt = { soldier: 0, land: 0, sea: 0, air: 0 }, free = (t) => (r.units[t] || 0) - (r.out[t] || 0), L = natInfo(world, to).landR; r.fresh = false;
   for (const e of r.ents) if (!e.removed) { const k = UNITS[e.type].cls; cnt[k === 'plane' || k === 'heli' ? 'air' : k]++; }
   const put = (t, x, y, z, yaw) => { const e = addEnt(world, t, from.id, x, y, z, yaw, { role: 'raid', ref: r }); r.out[t] = (r.out[t] || 0) + 1; r.ents.push(e); return e; }, inYaw = Math.atan2(c, s);
