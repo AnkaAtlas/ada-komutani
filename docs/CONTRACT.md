@@ -44,11 +44,11 @@ Sunucu -> istemci:
 - `act {id, a, args}` -> `res`
 
 ## act işlemleri (args)
-build{type,cx,cz,rot} fill{cells:[idx]} upgrade{bid} sell{bid} repair{bid} buyUnit{type,count} sellUnit{type,count} research{branch} buyWeapon{id}
+build{type,cx,cz,rot} fill{cells:[idx]} frontSend{count} frontRecall{} watch{raid:id | front:true | (boş: bitir)} upgrade{bid} move{bid,cx,cz,rot} sell{bid} repair{bid} buyUnit{type,count} sellUnit{type,count} research{branch} buyWeapon{id}
 stockBuy{sym,qty} stockSell{sym,qty} bondBuy{kind,amount} (vade dolunca otomatik ödenir)
 ally{to} accept{from} reject{from} breakAlly{to} enemy{to} unenemy{to} war{to} peace{to} gift{to,amount} spy{to} setProfile{name,color,emblem}
 raid{to,units:{type:n}} recallRaid{id}
-spawnVehicle{type} (stoktan 1 düşer, oyuncu içine biner) storeVehicle{} (kendi üretim binasının 90 m yakınında, stoğa döner) enter{id} exit{} deploy{where:'front'|'home'}
+spawnVehicle{type} (stoktan 1 düşer, oyuncu içine biner) storeVehicle{} (kendi üretim binasının 90 m yakınında, stoğa döner) enter{id} exit{} deploy{where:'front'|'home'|'ally',to?}
 Hepsi sunucuda doğrulanır; istemciye güvenilmez. Para/hasar yalnız sunucuda.
 
 ## Sunucu modülleri

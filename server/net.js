@@ -63,7 +63,7 @@ export function createNetServer({ world, sim, auth, log = console.error }) {
     all, to(id, msg) { const s = world.sessions.get(id); if (s) raw(s, JSON.stringify(msg), LOSSY.has(msg.t)); },
     near(x, z, r, msg) {
       let str = null; for (const s of world.sessions.values()) {
-        const e = world.ents.get(s.vehId || s.entId); if (e) { s.px = e.x; s.pz = e.z; } if (s.px === undefined || (s.px - x) ** 2 + (s.pz - z) ** 2 > r * r) continue;
+        const e = world.ents.get(s.vehId || s.entId); if (s.watch) { s.px = s.watch.x; s.pz = s.watch.z; } else if (e) { s.px = e.x; s.pz = e.z; } if (s.px === undefined || (s.px - x) ** 2 + (s.pz - z) ** 2 > r * r) continue;
         raw(s, str ||= JSON.stringify(msg), LOSSY.has(msg.t));
       }
     },

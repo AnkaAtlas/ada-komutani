@@ -12,7 +12,7 @@ export function createStore() {
     nations: new Map(), slots: new Map(),
     /** "a:b" -> {status,warAt,by,offer} */ relations: new Map(),
     market: { prices: {}, history: {} }, weather: { type: 'clear', wind: [3, 1] },
-    news: [], chat: [], /** hesap id -> ad */ players: new Map(), raids: [], contacts: [],
+    news: [], chat: [], /** hesap id -> ad */ players: new Map(), raids: [], contacts: [], /** cephedeki piyadelerim */ army: { n: 0, kills: 0, earned: 0, lost: 0 },
     on(k, f) { if (!subs.has(k)) subs.set(k, new Set()); subs.get(k).add(f); return () => subs.get(k).delete(f); },
     emit(k, v) { const l = subs.get(k); if (l) for (const f of l) f(v); },
     bySlot: (slot) => s.nations.get(s.slots.get(slot)),
@@ -32,7 +32,7 @@ export function bindStore(s, net) {
     s.accountId = m.accountId; s.nationId = m.nationId; s.nations.clear(); s.slots.clear(); s.relations.clear();
     for (const d of m.nations) detail(d); for (const [k, r] of m.relations) s.relations.set(k, r);
     s.market = m.market; s.weather = m.weather; s.players = new Map(m.players); s.news = m.news || []; s.chat = m.chat || [];
-    s.emit('hello', m); s.emit('nations'); s.emit('relations'); s.emit('market'); s.emit('weather'); s.emit('players'); s.emit('news'); s.emit('chat');
+    s.army = { n: 0, kills: 0, earned: 0, lost: 0 }; s.raids = []; s.emit('hello', m); s.emit('nations'); s.emit('relations'); s.emit('market'); s.emit('weather'); s.emit('players'); s.emit('news'); s.emit('chat');
   });
   net.on('nation', (m) => s.emit('nation', detail(m.n))); // tek devletin ayrıntısı (kare/bina) değişti
   net.on('nations', (m) => { for (const d of m.list) detail(d); s.emit('nations'); }); // özet güncellemesi
@@ -44,6 +44,7 @@ export function bindStore(s, net) {
   net.on('players', (m) => { s.players = new Map(m.list); s.emit('players'); });
   net.on('news', (m) => { s.news.push(m.n); if (s.news.length > 80) s.news.shift(); s.emit('news', m.n); });
   net.on('chat', (m) => { s.chat.push(m.c); if (s.chat.length > 80) s.chat.shift(); s.emit('chat', m.c); });
+  net.on('army', (m) => { s.army = m; s.emit('army'); });
   net.on('raids', (m) => { s.raids = m.list; s.emit('raids'); });
   net.on('contacts', (m) => { s.contacts = m.list; s.emit('contacts'); });
 }

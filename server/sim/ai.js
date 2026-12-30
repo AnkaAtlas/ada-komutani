@@ -20,7 +20,7 @@ export function leadAim(ox, oy, oz, tx, ty, tz, tvx, tvy, tvz, speed, grav, cvx 
 }
 /** AIM yönüne açısal sapma ekler. */
 export function jitter(s) { AIM.x += gauss() * s; AIM.y += gauss() * s; AIM.z += gauss() * s; const d = Math.hypot(AIM.x, AIM.y, AIM.z); AIM.x /= d; AIM.y /= d; AIM.z /= d; }
-export const srcOf = (e, wid) => ({ owner: e.id, pid: e.pid, nationId: e.nationId, wid, name: undefined, ref: e.role === 'raid' ? e.ref : null });
+export const srcOf = (e, wid) => ({ owner: e.id, pid: e.pid, nationId: e.nationId, wid, name: undefined, ref: e.role === 'raid' ? e.ref : null, inf: e.type === 'rifleman' && !e.pid });
 
 /** Silahın hedef zırhına etkisi (saniyelik) */
 const worth = (wid, armor) => { const w = WEAPONS[wid]; if (w.targets && !w.targets.includes(armor)) return 0; return w.dmg * (DAMAGE_MUL[w.kind][armor] || 0) * Math.min(w.rpm, 240); };
@@ -116,7 +116,7 @@ export function stepSoldier(world, e, dt) {
   leadAim(e.x, oy, e.z, TGT.x, TGT.y, TGT.z, TGT.vx, TGT.vy, TGT.vz, w.speed, w.gravity); e.ap = Math.asin(clamp(AIM.y, -1, 1));
   if (canB && !los(world, e.x, oy, e.z, e.x + AIM.x * d * 0.6, oy + AIM.y * d * 0.6, e.z + AIM.z * d * 0.6, a.b)) { a.fireCd = now + 1; a.dx = rnd(-4, 4); a.dz = rnd(-4, 4); return; }
   if (!(a.burst > 0)) { a.burst = wid === 'rpg' ? 1 : 2 + (Math.random() * 4 | 0); a.first = true; }
-  let s = wid === 'rpg' ? 0.012 : 0.0145; if (a.t) { s *= softness(world, a.t); if (Math.hypot(TGT.vx, TGT.vz) > 2) s *= 1.35; if (now - e.hurtAt < 1) s *= 1.3; if (a.first) s *= 1.2; if (Math.hypot(e.vx, e.vz) > 1.5) s *= 1.25; } a.first = false; jitter(s);
+  let s = wid === 'rpg' ? 0.012 : 0.0145; s *= a.aim || 1; if (a.t) { s *= softness(world, a.t); if (Math.hypot(TGT.vx, TGT.vz) > 2) s *= 1.35; if (now - e.hurtAt < 1) s *= 1.3; if (a.first) s *= 1.2; if (Math.hypot(e.vx, e.vz) > 1.5) s *= 1.25; } a.first = false; jitter(s);
   fireProj(world, e, wid, e.x + AIM.x * 0.6, oy + AIM.y * 0.6, e.z + AIM.z * 0.6, AIM.x * w.speed, AIM.y * w.speed, AIM.z * w.speed, srcOf(e, wid), branchMul(world, e.nationId, 'land')); e.fireAt = now; e.stirAt = now;
   a.mag = (a.mag ?? 30) - 1; a.burst--; if (wid === 'rpg') a.fireCd = now + rnd(7, 11); else if (a.mag <= 0) { a.mag = 30; a.reload = now + 2.1; a.fireCd = now + 2.2; a.burst = 0; } else a.fireCd = now + (a.burst > 0 ? 0.1 : rnd(0.55, 1.5) + d * 0.004);
 }

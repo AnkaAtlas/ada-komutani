@@ -9,7 +9,7 @@ export function markMoved(world) {
 }
 export function buildSnapshot(world, session) {
   const S = simOf(world), p = S.players.get(session.accountId), now = world.time, out = [], gone = []; if (!p) return { t: 'snap', time: now, e: out, gone };
-  const n = ++p.snapN, me = session.vehId || session.entId, m = world.ents.get(me), x = m ? m.x : p.lx, z = m ? m.z : p.lz;
+  const n = ++p.snapN, me = session.vehId || session.entId, m = world.ents.get(me), c = session.watch || m, x = c ? c.x : p.lx, z = c ? c.z : p.lz; // uzaktan izlerken ilgi alanı izlenen yerdir
   for (const e of world.ents.values()) {
     const k = p.known.get(e.id); if (e.id !== me) { const r = R2(e) * (k ? 1.08 : 1), dx = e.x - x, dz = e.z - z; if (dx * dx + dz * dz > r * r) continue; }
     if (k) { k.n = n; if (now - e.stirAt > 0.3 && now < k.next) continue; k.next = now + 0.95 + (e.id % 7) * 0.02; } else p.known.set(e.id, { n, next: now + 1 });

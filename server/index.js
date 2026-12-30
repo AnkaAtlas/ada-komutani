@@ -45,7 +45,7 @@ export const lanAddresses = () => Object.values(networkInterfaces()).flat().filt
 /** Baskında ya da sürülmekte olan birlikler; ani çökmede kaybolmasınlar diye düzenli kayda stoktaymış gibi yazılır. */
 function unitsAfield(world) {
   const S = world.simState, m = new Map(); if (!S) return m; const add = (id, t, k) => { if (!(k > 0)) return; let o = m.get(id); if (!o) m.set(id, o = {}); o[t] = (o[t] || 0) + k; };
-  for (const r of S.raids || []) for (const t in r.units) add(r.from, t, r.units[t]);
+  for (const r of S.raids || []) for (const t in r.units) add(r.from, t, r.units[t]); for (const a of S.armies?.values() || []) add(a.nationId, 'rifleman', a.ents.filter((e) => !e.removed).length);
   for (const u of S.units || []) if (Object.hasOwn(STOCK_CAP, u.type) && u.owner && !u.removed && !u.lost && u.role !== 'raid' && u.role !== 'garrison' && (u.driver || u.role === 'parked')) add(u.owner, u.type, 1); return m;
 }
 

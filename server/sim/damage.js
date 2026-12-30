@@ -1,5 +1,5 @@
 // Hasar, ölüm, ödül, asist, seri; patlama alanı; bina hasarı.
-import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY } from '../../shared/config.js';
+import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY, INFANTRY_SHARE } from '../../shared/config.js';
 import { yawTo } from '../../shared/geom.js';
 import { canDamage } from '../world.js';
 import { simOf, removeEnt, stock, queryUnits, emitBoom } from './state.js';
@@ -26,7 +26,7 @@ export function hurt(world, e, raw, src, head = false) {
   if (src) {
     e.hurtBy = src.owner; const log = e.log || (e.log = []); let r = null;
     for (const l of log) if (l.pid === src.pid && l.nationId === src.nationId) { r = l; break; }
-    if (!r) { if (log.length > 7) log.shift(); log.push(r = { pid: src.pid, nationId: src.nationId, owner: src.owner, wid: src.wid, name: src.name, amt: 0, t: now }); } r.amt += d; r.t = now; r.wid = src.wid; r.owner = src.owner;
+    if (!r) { if (log.length > 7) log.shift(); log.push(r = { pid: src.pid, nationId: src.nationId, owner: src.owner, wid: src.wid, name: src.name, amt: 0, t: now }); } r.amt += d; r.t = now; r.wid = src.wid; r.owner = src.owner; r.inf = src.inf;
   }
   if (e.pid) {
     const v = P(world, e.pid); if (v) {
@@ -53,7 +53,10 @@ export function destroy(world, e, src, why = '') {
     if (k) {
       if (value) { reward(world, k, value, `${victim} ${soldier ? 'etkisiz' : 'imha edildi'}`, e); kn.stats.kills = (kn.stats.kills || 0) + 1; }
       k.streak++; if (STREAKS.has(k.streak)) reward(world, k, 25 * Math.min(k.streak, 12), `${k.streak} seri!`, e);
-    } else if (!isFront(e.x, e.z)) deps.addScore(world, kn, value / 20);
+    } else {
+      if (!isFront(e.x, e.z)) deps.addScore(world, kn, value / 20);
+      if (src.inf && soldier && value && !kn.isAI) infantryPay(world, S, kn, Math.round(value * INFANTRY_SHARE), victim, isFront(e.x, e.z));
+    }
   }
   if (e.log && value) for (const l of e.log) {
     if (!l.pid || l.pid === src?.pid || now - l.t > ASSIST_WINDOW || l.amt < e.maxHp * 0.12) continue; const a = P(world, l.pid);
@@ -63,11 +66,16 @@ export function destroy(world, e, src, why = '') {
   if (victimPid || src?.pid) { const m = { t: 'kill', by: byName, victim, w, byN: src?.nationId || 0, vicN: e.nationId }; if (victimPid && src?.pid) world.out.all(m); else world.out.near(e.x, e.z, 5000, m); }
   if (!soldier) emitBoom(world, e.x, e.y + e.hh, e.z, Math.min(30, e.rad * 1.3), e.cls === 'plane' || e.cls === 'heli' ? (e.flags & 512 ? 'air' : 'vehicle') : 'vehicle');
   // Stok ve bağlı kayıtlar
+  if (e.role === 'army' && e.ref) { e.ref.lost++; e.ref.dirty = true; }
   if (e.role === 'garrison' && vic) stock(world, vic, e.type, -1);
   else if (e.role === 'raid' && e.ref) { const u = e.ref.units; if (u[e.type]) u[e.type]--; e.ref.dirty = true; if (e.ai?.hold) for (const t in e.ai.hold) { u[t] = Math.max(0, (u[t] || 0) - e.ai.hold[t]); } }
   if (e.ai && soldier && S.front) S.front.kills++;
   removeEnt(world, e);
   if (victimPid) playerDied(world, victimPid, byName, w, e);
+}
+/** Oyuncunun piyadesi asker vurdu: ödülün yarısı devlete */
+function infantryPay(world, S, n, amount, victim, front) {
+  const p = S.players.get(n.accountId), a = front && S.armies?.get(n.id); if (a) { a.kills++; a.earned += amount; a.dirty = true; } if (p) reward(world, p, amount, `Piyaden: ${victim} etkisiz`); else deps.addMoney(world, n, amount);
 }
 function playerDied(world, pid, by, w, e) {
   const p = P(world, pid); if (!p) return; const s = p.session; s.entId = 0; s.vehId = 0; s.respawnAt = world.time + RESPAWN_DELAY; p.streak = 0; p.lx = e.x; p.lz = e.z; p.reloadUntil = 0; p.youDirty = true;
@@ -81,7 +89,7 @@ export function reward(world, p, amount, why, at) {
 /** Binaya hasar (çarpanlar uygulanmış). İzin: etkin savaş + kalkansız. */
 export function damageBuilding(world, n, b, dmg, fromNationId, src = null) {
   if (!b || !n || !(dmg > 0) || b.hp <= 0 || !n.buildings.includes(b)) return 0; const p = buildingAt(n, b); if (!canDamage(world, fromNationId, n.id, p.x, p.z, true)) return 0;
-  const d = Math.min(dmg, b.hp); b.hp -= dmg; world.dirty.add(n.id);
+  const d = Math.min(dmg, b.hp); b.hp -= dmg; world.dirty.add(n.id); (world.raidedAt ||= new Map()).set(n.id, world.time);
   if (src?.pid) toP(world, src.pid, { t: 'hitmark', kill: b.hp <= 0, head: false, type: b.type });
   if (b.hp > 0.01) { world.out.nation(n); return d; }
   b.hp = 0; emitBoom(world, p.x, p.y + BUILDINGS[b.type].h / 2, p.z, 14 + BUILDINGS[b.type].w * 6, 'building');

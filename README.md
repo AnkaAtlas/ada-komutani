@@ -24,6 +24,9 @@ seviye 1 kara, 2 deniz ve hava savunma, 3 helikopter, savaş uçağı ve muhrip,
 | 1-4 | Silah seç | B, M | İnşaat, harita |
 
 Uçak: W ile gaz, Shift ile art yakıcı, yaklaşık 220 km/sa'i geçince fareyi yukarı çek.
+Kurulu bir binayı taşımak için: Tablet > Üs > **Taşı**. Ücreti binaya yatırdığın paranın onda biridir; karargâh taşınamaz.
+Cepheye piyade: Tablet > Ordu > **Cephe**. Vurdukları her askerin ödülünün yarısı senindir. Baskını ya da cephedeki birliğini **İzle** düğmesiyle uzaktan seyredebilirsin (Boşluk: sıradaki birlik, F: bitir).
+Müttefik üssüne gitmek için: Tablet > Diplomasi > müttefikini seç > **Üssüne git**.
 Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
 
 ## Kayıtlar

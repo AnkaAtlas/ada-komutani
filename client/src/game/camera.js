@@ -55,6 +55,8 @@ export function createCam({ engine, settings, world }) {
   };
   C.death = (p, dt, t) => { C.inside = C.hideOwn = false; const a = C.yaw + t * 0.16; piv.set(p.x, Math.max(p.y, 0) + 1.2, p.z); w.set(Math.sin(a) * 0.86, 0.5, Math.cos(a) * 0.86); const d = pull(piv, w, (p.r || 7) + Math.min(12, t * 2.5)); cam.position.copy(piv).addScaledVector(w, d); cam.lookAt(piv); C.fwd.set(0, 0, -1).applyQuaternion(cam.quaternion); setFov(base(), dt); };
   C.top = (cx, cz, h, yaw, dt) => { cam.position.set(cx + Math.sin(yaw) * h * 0.55, h, cz + Math.cos(yaw) * h * 0.55); cam.lookAt(v.set(cx, 2, cz)); C.fwd.set(0, 0, -1).applyQuaternion(cam.quaternion); C.hideOwn = C.inside = false; setFov(50, dt); };
+  /** Uzaktan izleme: noktanın çevresinde yörünge; duvara girmez */
+  C.watch = (x, y, z, yaw, pitch, dist, dt) => { C.inside = C.hideOwn = false; q.setFromEuler(e.set(pitch, yaw, 0, 'YXZ')); f.set(0, 0, -1).applyQuaternion(q); piv.set(x, y, z); w.copy(f).negate(); const d = dist > 40 ? dist : Math.max(Math.min(3, dist), pull(piv, w, dist, 0.4)); cam.position.copy(piv).addScaledVector(w, d); const g = Math.max(world.heightAt(cam.position.x, cam.position.z), 0) + 0.6; if (cam.position.y < g) cam.position.y = g; cam.quaternion.copy(q); C.fwd.copy(f); setFov(base(), dt); };
   C.settle = () => { const k = 0; C.freeYaw *= k; C.freePitch *= k; };
   C.wrap = () => { C.yaw = wrapPi(C.yaw); };
   return C;

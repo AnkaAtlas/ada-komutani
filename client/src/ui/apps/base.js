@@ -1,9 +1,8 @@
 // Üs: genel durum, binalar, karargâh yükseltme, gelir dökümü.
-import { BUILDINGS, UNITS, WEAPONS, INFANTRY_WEAPONS, HQ_UPGRADE, MAX_HQ, MAX_BUILDING_LEVEL, SELL_RATIO, buildingLevelMul, buildingUpgradeCost } from '../../../../shared/config.js';
+import { BUILDINGS, UNITS, WEAPONS, INFANTRY_WEAPONS, HQ_UPGRADE, MAX_HQ, MAX_BUILDING_LEVEL, SELL_RATIO, buildingLevelMul, buildingUpgradeCost, invested, moveCost } from '../../../../shared/config.js';
 import { h, bIcon, button, sync, setText, setOff, show, toggle, money, signed, num, dur, pct } from '../dom.js';
 
 /** Sunucudaki rules.js ile aynı hesap; yalnız gösterim için */
-const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? HQ_UPGRADE[l + 1] : buildingUpgradeCost(b.type, l); return c; };
 const repairCost = (b) => Math.ceil(invested(b) * SELL_RATIO * Math.max(0, 1 - b.hp / b.maxHp));
 const sellGain = (b) => Math.floor(invested(b) * SELL_RATIO * Math.max(0, Math.min(1, b.hp / b.maxHp)));
 export const unlocks = (lvl) => [...Object.values(BUILDINGS).filter((b) => b.hq === lvl).map((b) => b.name), ...Object.values(UNITS).filter((u) => u.hq === lvl).map((u) => u.name), ...INFANTRY_WEAPONS.filter((w) => WEAPONS[w].hq === lvl).map((w) => WEAPONS[w].name)];
@@ -19,7 +18,8 @@ export default {
     function row(b) {
       const r = { name: h('strong'), lvl: h('span', { class: 'lvl' }), st: h('span', { class: 'bst' }), bar: h('i'), up: button('Yükselt', (x) => { const q = find(b.id); act(x, 'upgrade', { bid: b.id }, `${BUILDINGS[q.type].name} yükseltiliyor`); }), fix: button('Tamir et', (x) => act(x, 'repair', { bid: b.id }, 'Bina onarıldı'), { cls: 'light' }) };
       r.sell = button('Sat', async (x) => { const q = find(b.id); if (q && await ctx.confirm({ title: `${BUILDINGS[q.type].name} satılsın mı?`, lines: [`Karşılığında ${money(sellGain(q))} alırsın.`, 'Bina hemen kaldırılır; geri alınamaz.'], ok: 'Sat', kind: 'danger' })) act(x, 'sell', { bid: b.id }, (d) => `Satıldı, ${money(d.gain)} kazandın`, 'money'); }, { cls: 'light', title: 'Binayı sat' });
-      const n = h('div', { class: 'row' }, h('span', { class: 'bico' }, bIcon(b.type)), h('div', { class: 'rmain' }, h('div', null, r.name, r.lvl), h('div', { class: 'hpline' }, h('span', { class: 'mbar' }, r.bar), r.st)), h('div', { class: 'ract' }, r.fix, r.up, r.sell)); n.r = r; return n;
+      r.mv = button('Taşı', () => { ctx.closeTablet(); ctx.game()?.startMove?.(b.id); }, { cls: 'light' });
+      const n = h('div', { class: 'row' }, h('span', { class: 'bico' }, bIcon(b.type)), h('div', { class: 'rmain' }, h('div', null, r.name, r.lvl), h('div', { class: 'hpline' }, h('span', { class: 'mbar' }, r.bar), r.st)), h('div', { class: 'ract' }, r.fix, r.up, r.mv, r.sell)); n.r = r; return n;
     }
     const find = (id) => store.mine()?.buildings?.find((b) => b.id === id);
     function refresh() {
@@ -32,7 +32,7 @@ export default {
         setText(r.st, busy ? `İnşaat: ${dur(b.doneAt - now)}` : hurt ? `Can ${num(b.hp)} / ${num(b.maxHp)}` : [d.income && `${signed(d.income * m)}/dk`, d.power && `enerji ${d.power > 0 ? '+' + String(Math.round(d.power * m * 10) / 10).replace('.', ',') : '−' + -d.power}`].filter(Boolean).join(', ') || 'Hazır');
         const v = busy ? 1 - Math.min(1, (b.doneAt - now) / Math.max(1, d.time)) : b.hp / b.maxHp; r.bar.style.transform = `scaleX(${v})`; toggle(el, 'busyb', busy); toggle(el, 'hurtb', hurt && !busy);
         show(r.up, b.type !== 'hq' && b.level < max); setText(r.up.label, `Yükselt ${money(up)}`); setOff(r.up, busy || me.money < up, busy ? 'İnşaat sürüyor' : me.money < up ? `${money(up - me.money)} eksik` : `Seviye ${b.level + 1}: verim ${pct(buildingLevelMul(b.level + 1))}`);
-        show(r.fix, hurt); const rc = repairCost(b); if (hurt) { setText(r.fix.label, `Tamir et ${money(rc)}`); setOff(r.fix, me.money < rc, me.money < rc ? 'Para yetmiyor' : ''); } show(r.sell, b.type !== 'hq');
+        show(r.fix, hurt); const rc = repairCost(b); if (hurt) { setText(r.fix.label, `Tamir et ${money(rc)}`); setOff(r.fix, me.money < rc, me.money < rc ? 'Para yetmiyor' : ''); } show(r.sell, b.type !== 'hq'); show(r.mv, b.type !== 'hq'); const mc = moveCost(b); setText(r.mv.label, `Taşı ${money(mc)}`); setOff(r.mv, busy || me.money < mc, busy ? 'İnşaat sürüyor' : me.money < mc ? 'Para yetmiyor' : 'Adanda başka yere taşı');
       });
       const l = q?.level || 1, nx = l + 1; if (l >= MAX_HQ) { setText(hqT, 'Karargâh en üst seviyede'); show(hqL, false); show(hqB, false); } else { setText(hqT, `${nx}. seviye karargâh`); const u = unlocks(nx); show(hqL, true); sync(hqL, u.length ? u : ['Karargâh canı ve geliri artar'], (x) => x, (x) => h('li', null, x)); show(hqB, true); setText(hqB.label, `Karargâhı yükselt ${money(HQ_UPGRADE[nx])}`); setOff(hqB, me.money < HQ_UPGRADE[nx], me.money < HQ_UPGRADE[nx] ? `${money(HQ_UPGRADE[nx] - me.money)} eksik` : ''); }
       const g = {}; let sum = 0; for (const b of bs) { const d = BUILDINGS[b.type]; if (!d.income || b.doneAt > now || b.hp <= 0) continue; const v = d.income * buildingLevelMul(b.level); (g[b.type] ||= { n: 0, v: 0 }).n++; g[b.type].v += v; sum += v; }

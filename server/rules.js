@@ -1,10 +1,10 @@
 // Oyunun ekonomik ve idari kuralları. Tablet işlemlerinin tamamı act() içinden geçer; AI de aynı kapıyı kullanır.
 import {
   BUILDINGS, UNITS, WEAPONS, INFANTRY_WEAPONS, STOCKS, BONDS, START_MONEY, NEWBIE_SHIELD, DEFEAT_SHIELD, LOOT_RATIO, FILL_TIME, FILL_QUEUE_MAX, fillCost,
-  AI_PER_PLAYER, AI_PERSONALITIES, NATION_COLORS, MAX_BUILDING_LEVEL, buildingLevelMul, buildingUpgradeCost, HQ_UPGRADE, MAX_HQ, SELL_RATIO,
+  AI_PER_PLAYER, AI_PERSONALITIES, NATION_COLORS, MAX_BUILDING_LEVEL, buildingLevelMul, buildingUpgradeCost, HQ_UPGRADE, MAX_HQ, SELL_RATIO, MOVE_TIME_RATIO, invested, moveCost,
   MAX_RESEARCH, researchCost, BRANCHES, SPY_COST, SPY_DURATION, GRID,
 } from '../shared/config.js';
-import { starterCells, slotPos, MAX_SLOTS, countLand, canPlace, canFill, hqOf, hqLevel } from '../shared/terrain.js';
+import { starterCells, slotPos, MAX_SLOTS, countLand, canPlace, canMove, canFill, hqOf, hqLevel } from '../shared/terrain.js';
 import { isActive, isOnline, activeBuilding, buildingMaxHp, relStatus } from './world.js';
 import { stockBuy, stockSell, bondBuy, payBonds, stepMarket } from './market.js';
 import { diploAct, stepDiplomacy, DIPLO_OPS, banner, withStatus, makePeace } from './diplomacy.js';
@@ -17,7 +17,7 @@ const BAD_AMOUNT = 'Geçersiz miktar', NO_MONEY = (c) => err(`Yetersiz bakiye: $
 export const MAX_AMOUNT = 1e9, OFFLINE_RATIO = 0.25, OFFLINE_MAX = 8 * 3600;
 /** Üretim binası başına stok sınırı (bina seviyesi artırır) */
 export const STOCK_CAP = { rifleman: 40, jeep: 16, apc: 12, tank: 12, patrol: 8, landing: 6, destroyer: 4, heli: 6, fighter: 8, bomber: 6 };
-const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'recallRaid']);
+const SIM_ACTS = new Set(['spawnVehicle', 'storeVehicle', 'enter', 'exit', 'deploy', 'raid', 'recallRaid', 'frontSend', 'frontRecall', 'watch']);
 
 // ---------- Küçük yardımcılar ----------
 export function addMoney(world, n, amount) {
@@ -27,7 +27,7 @@ export function addScore(world, n, amount) { if (!n || !Number.isFinite(amount) 
 export function repChange(world, n, d) { if (!n || !Number.isFinite(d) || !d) return; n.reputation = Math.max(0, Math.min(100, n.reputation + d)); world.dirty.add(n.id); world.out.me(n); }
 const changed = (world, n) => { economy(world, n); world.dirty.add(n.id); world.out.nation(n); world.out.me(n); };
 const spend = (n, c) => { if (n.money < c) return false; n.money -= c; return true; };
-const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? HQ_UPGRADE[l + 1] : buildingUpgradeCost(b.type, l); return c; };
+const UNDER_FIRE = 60; // sn: bu süre içinde vurulan üste bina taşınamaz (gelen ateşten kaçırılmasın)
 export const repairCost = (b) => Math.ceil(invested(b) * SELL_RATIO * Math.max(0, 1 - b.hp / b.maxHp));
 
 /** Harf büyüklüğü ve ı/i farkı gözetmeyen anahtar */
@@ -116,6 +116,13 @@ const ACTS = {
     const gain = Math.floor(invested(b) * SELL_RATIO * Math.max(0, Math.min(1, b.hp / b.maxHp)));
     n.buildings.splice(n.buildings.indexOf(b), 1); n.money += gain; addScore(world, n, -invested(b) / 40); changed(world, n); return ok({ gain });
   },
+  move(world, n, { bid, cx, cz, rot }) {
+    const b = ownBuilding(n, bid); if (!b) return err('Bina bulunamadı'); if (b.doneAt > world.time) return err('İnşaat sürüyor'); if (b.hp <= 0) return err('Yıkık bina taşınamaz');
+    const c = canMove(n, b, cx, cz, rot); if (!c.ok) return err(c.err); if (world.time - (world.raidedAt?.get(n.id) ?? -1e9) < UNDER_FIRE) return err('Üssün ateş altında: saldırı bitince taşı');
+    const cost = moveCost(b); if (!spend(n, cost)) return NO_MONEY(cost);
+    // yeni nesne: taret, füze ve baskın kayıtları eski yeri tutmasın
+    const doneAt = world.time + Math.max(3, Math.round(BUILDINGS[b.type].time * MOVE_TIME_RATIO)); n.buildings[n.buildings.indexOf(b)] = { ...b, cx, cz, rot, doneAt }; changed(world, n); return ok({ cost, doneAt });
+  },
   repair(world, n, { bid }) {
     const b = ownBuilding(n, bid); if (!b) return err('Bina bulunamadı'); if (b.hp >= b.maxHp) return err('Bina zaten sağlam');
     const cost = repairCost(b); if (!spend(n, cost)) return NO_MONEY(cost); b.hp = b.maxHp; changed(world, n); return ok({ cost });
@@ -178,7 +185,9 @@ function cleanSimArgs(world, n, a, g, session) {
   if (a !== 'raid' && a !== 'recallRaid' && !session) return { err: 'Bu işlem yalnız oyuncular içindir' };
   if (a === 'spawnVehicle') return own(UNITS, g.type) && UNITS[g.type].from && g.type !== 'rifleman' ? { args: { type: g.type } } : { err: 'Bilinmeyen araç' };
   if (a === 'enter' || a === 'recallRaid') return Number.isSafeInteger(g.id) ? { args: { id: g.id } } : { err: 'Geçersiz hedef' };
-  if (a === 'deploy') return g.where === 'front' || g.where === 'home' ? { args: { where: g.where } } : { err: 'Geçersiz bölge' };
+  if (a === 'deploy') return g.where === 'ally' ? (Number.isSafeInteger(g.to) ? { args: { where: 'ally', to: g.to } } : { err: 'Geçersiz bölge' }) : g.where === 'front' || g.where === 'home' ? { args: { where: g.where } } : { err: 'Geçersiz bölge' };
+  if (a === 'frontSend') return posInt(g.count, 100) ? { args: { count: g.count } } : { err: BAD_AMOUNT };
+  if (a === 'watch') return { args: Number.isSafeInteger(g.raid) && g.raid > 0 ? { raid: g.raid } : g.front === true ? { front: true } : {} };
   if (a !== 'raid') return { args: {} };
   if (!Number.isSafeInteger(g.to) || !world.nations.has(g.to) || g.to === n.id) return { err: 'Böyle bir devlet yok' };
   if (!g.units || typeof g.units !== 'object' || Array.isArray(g.units)) return { err: 'Birlik seçilmedi' };

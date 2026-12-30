@@ -12,6 +12,7 @@ import { createCam } from './camera.js';
 import { createPlayer } from './player.js';
 import { createWeapons, SHOT_SOUND } from './weapons.js';
 import { createBuild } from './build.js';
+import { createWatch } from './watch.js';
 
 const COL = { self: '#f2d58b', ally: '#46b5e8', enemy: '#f08a24', war: '#ef4136', peace: '#a9bdc0' };
 const MODE = { soldier: 'foot', land: 'land', sea: 'sea', plane: 'plane', heli: 'heli' };
@@ -23,6 +24,7 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
   const player = createPlayer({ net, store, settings, world, cam, input, views, audio, engine });
   const wp = createWeapons({ engine, net, store, audio, world, views, cam, player, input });
   const build = createBuild({ engine, net, store, ui, audio, input, cam });
+  const watch = createWatch({ net, store, settings, ui, views, cam, input, audio });
   let correct = null, wantId = 0, deadAt = 0, deadPos = { x: 0, y: 5, z: 60 }, running = true, stopped = false, warnT = 0, mkT = 0, useBusy = false, tabletWas = false, clock = 0, lastLock = null, gunHeld = false, slow = 0;
 
   const hud = {
@@ -67,13 +69,13 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
 
   // ---------- Tuşlar ----------
   cb.key = (a, code, e) => {
-    audio.unlock?.(); if (stopped || hud.mode === 'none') return; if (ui.isTabletOpen()) { if (a === 'tablet' || code === 'Escape') ui.toggleTablet(); return; } if (build.key(a, code)) return;
+    audio.unlock?.(); if (stopped || hud.mode === 'none') return; if (ui.isTabletOpen()) { if (a === 'tablet' || code === 'Escape') ui.toggleTablet(); return; } if (watch.key(a, code)) return; if (build.key(a, code)) return;
     if (a === 'tablet') { input.release(); return ui.toggleTablet(); } if (a === 'map') { input.release(); return ui.toggleTablet('map'); } if (a === 'build') { input.release(); return ui.toggleTablet('build'); } if (a === 'chat') { input.release(); return ui.openChat(); }
     if (!player.s) return; const n = /^Digit([1-9])$/.exec(code); if (n) return wp.select(+n[1] - 1);
     if (a === 'use') use(); else if (a === 'reload') wp.reload(); else if (a === 'flare') wp.flare(); else if (a === 'gear' && player.cls === 'plane') { if (!player.s.ground) player.gearDown = !player.gearDown; } else if (a === 'lock') wp.cycle = 1; else if (a === 'view' && player.cls !== 'soldier') { player.cockpit = !player.cockpit; cam.first = true; } void e;
   };
-  cb.mouse = (b, down, e) => { audio.unlock?.(); if (build.mouse(b, down, e)) return; if (b === 1 && down) wp.cycle = 1; };
-  cb.wheel = (d) => { if (build.wheel(d)) return; if (player.cls) wp.next(d); };
+  cb.mouse = (b, down, e) => { audio.unlock?.(); if (watch.mouse(b, down)) return; if (build.mouse(b, down, e)) return; if (b === 1 && down) wp.cycle = 1; };
+  cb.wheel = (d) => { if (watch.wheel(d)) return; if (build.wheel(d)) return; if (player.cls) wp.next(d); };
   cb.lock = (l) => { if (!l && player.s && !ui.isTabletOpen() && !build.mode) input.release(); };
 
   function nearVehicle() {
@@ -121,6 +123,9 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
   function fillHud(dt) {
     const y = store.you, s = player.s; hud.buildInfo = build.info; hud.hp = y?.hp ?? 0; hud.maxHp = y?.maxHp || 100; hud.flares = y?.flares ?? 0; hud.lead = hud.aim = null; hud.zoom = false;
     if (!s) { hud.mode = store.nationId && deadAt ? 'dead' : store.nationId && y?.dead ? 'dead' : 'none'; hud.x = deadPos.x; hud.y = deadPos.y; hud.z = deadPos.z; hud.yaw = Math.atan2(-cam.fwd.x, -cam.fwd.z); hud.prompt = ''; hud.lock = null; hud.cross.hidden = true; hud.incoming.length = 0; mkT -= dt; if (mkT <= 0) { mkT = 0.12; contacts(); } hud.markers.length = 0; return; }
+    if (watch.on) { // uzaktan izleme: silah ve araç göstergeleri yok, harita izlenen yeri gösterir
+      hud.mode = 'watch'; hud.x = watch.x; hud.y = watch.y; hud.z = watch.z; hud.yaw = watch.yaw; hud.prompt = watch.text; hud.lock = null; hud.cross.hidden = true; hud.incoming.length = 0; markers(); mkT -= dt; if (mkT <= 0) { mkT = 0.12; contacts(); } return;
+    }
     hud.mode = build.mode || MODE[player.cls]; hud.x = s.x; hud.y = s.y; hud.z = s.z; hud.yaw = player.cls === 'plane' || player.cls === 'heli' && player.cockpit ? player.view?.yaw ?? cam.yaw : cam.yaw; const e = toYPR(s, hud._e ||= {}); hud.heading = player.cls === 'soldier' ? cam.yaw : e.yaw; hud.pitch = e.pitch; hud.roll = -e.roll; if (player.cls === 'plane') hud.yaw = e.yaw;
     const g = Math.max(0, world.heightAt(s.x, s.z)); hud.speed = player.cls === 'plane' || player.cls === 'heli' ? s.tas : Math.hypot(s.vx, s.vz); hud.alt = Math.max(0, s.y); hud.agl = Math.max(0, s.y - g); hud.vspeed = s.vy; hud.g = s.g ?? 1; hud.aoa = s.alpha || 0; hud.stall = !!s.stall || (s.vrs || 0) > 0.5; hud.gear = player.cls === 'plane' ? s.gear > 0.5 : null; hud.burner = (s.burner || 0) > 0.3; hud.throttle = player.cls === 'heli' ? s.coll : player.cls === 'land' ? Math.abs(player.c.throttle) : Math.abs(player.throttle);
     const id = wp.id, w = WEAPONS[id]; hud.weapon.id = id; hud.weapon.ammo = id ? wp.ammo[id] ?? null : null; hud.weapon.reserve = player.cls === 'soldier' ? wp.reserve?.[id] ?? w?.reserve ?? null : null; hud.weapon.reloading = wp.reloadProgress(); hud.weapons = wp.list(); hud.zoom = player.zoomK > 1;
@@ -142,15 +147,15 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
   function update(dt) {
     if (!running) return; clock += dt; if (stopped || !store.nationId) { hud.mode = 'none'; idleCam(dt); input.flush(); return; }
     takeOver(); const open = ui.isTabletOpen(); if (open !== tabletWas) { tabletWas = open; if (open) { input.release(); input.unlock(); } }
-    const idle = !!build.mode || open || ui.isTyping(), y = store.you; player.hpK = y ? y.hp / (y.maxHp || 1) : 1;
+    const idle = !!build.mode || !!watch.on || open || ui.isTyping(), y = store.you; player.hpK = y ? y.hp / (y.maxHp || 1) : 1;
     if (player.s) {
       const w = WEAPONS[wp.id], right = input.right && input.active() && !idle, foot = player.cls === 'soldier'; player.aiming = foot && right && !wp.reloading() && !player.s.swim; const scope = foot && player.aiming && wp.id === 'sniper'; let z = 1; if (foot) z = player.aiming ? w?.zoom || 1.5 : 1; else if (right) z = player.cls === 'plane' ? 2 : wp.id === 'tank_cannon' || wp.id === 'destroyer_gun' ? 4 : 2.6; player.zoomK = z;
       // büyük adımları bölmek fizikte yapılır; burada yalnız girdi
       player.update(dt, { zoom: z, idle }); const v = views.ownView(); const firing = T() < wp.firingUntil; if (v) { v.aiming = player.aiming || T() - wp.lastShot < 1.2 ? 1 : player.s.run ? 0 : 0.6; player.apply(v, wp.tur, firing); } views.move(dt);
       const vw = v || Object.assign(proxy, player.pose, { type: player.type, cls: player.cls, def: player.def, obj: null, vx: player.s.vx, vy: player.s.vy, vz: player.s.vz, yaw: cam.yaw }); vw.fx = -Math.sin(vw.yaw); vw.fz = -Math.cos(vw.yaw); const sk = clamp(Math.hypot(player.s.vx, player.s.vy, player.s.vz) / player.def.speed, 0, 1.2);
-      if (build.mode) build.update(dt); else { build.update(dt); if (v?.obj) { v.obj.position.set(v.x, v.y, v.z); if (!foot) v.obj.quaternion.set(v.qx, v.qy, v.qz, v.qw); } if (foot) cam.foot(vw, dt, { aim: player.aiming, zoom: z, scope, crouch: player.s.crouch > 0.5, swim: player.s.swim }); else if (player.cls === 'plane') cam.plane(vw, dt, { cockpit: player.cockpit, assist: settings.v.flightMode !== 'direct', speedK: sk, zoom: z }); else cam.orbit(vw, dt, { cockpit: player.cockpit, zoom: z, speedK: sk * 0.6 }); }
-      engine.camera.updateMatrixWorld(); wp.update(dt, vw, !idle); player.send(wp.tur, firing); if (v) { v.ay = foot ? cam.yaw : wp.tur.ay; v.ap = foot ? cam.pitch : wp.tur.ap; }
-    } else { views.move(dt); build.update(dt); if (deadAt) cam.death(deadPos, dt, T() - deadAt); else idleCam(dt); engine.camera.updateMatrixWorld(); }
+      if (watch.on) watch.update(dt); else if (build.mode) build.update(dt); else { build.update(dt); if (v?.obj) { v.obj.position.set(v.x, v.y, v.z); if (!foot) v.obj.quaternion.set(v.qx, v.qy, v.qz, v.qw); } if (foot) cam.foot(vw, dt, { aim: player.aiming, zoom: z, scope, crouch: player.s.crouch > 0.5, swim: player.s.swim }); else if (player.cls === 'plane') cam.plane(vw, dt, { cockpit: player.cockpit, assist: settings.v.flightMode !== 'direct', speedK: sk, zoom: z }); else cam.orbit(vw, dt, { cockpit: player.cockpit, zoom: z, speedK: sk * 0.6 }); }
+      engine.camera.updateMatrixWorld(); if (!watch.on) wp.update(dt, vw, !idle); player.send(wp.tur, firing); if (v) { v.ay = foot ? cam.yaw : wp.tur.ay; v.ap = foot ? cam.pitch : wp.tur.ap; }
+    } else { watch.stop(false); views.move(dt); build.update(dt); if (deadAt) cam.death(deadPos, dt, T() - deadAt); else idleCam(dt); engine.camera.updateMatrixWorld(); }
     views.render(dt, cam); const c = engine.camera.position; audio.setListener?.([c.x, c.y, c.z], Math.atan2(-cam.fwd.x, -cam.fwd.z)); fillHud(dt); input.flush();
   }
   const proxy = {};
@@ -160,12 +165,13 @@ export function createGame({ engine, net, store, settings, ui, audio, canvas }) 
 
   const game = {
     update, hud,
-    stop() { stopped = true; input.release(); input.unlock(); build.cancel(); player.end(); wantId = 0; views.clear(); views.setOwn(0); hud.mode = 'none'; },
+    stop() { stopped = true; watch.stop(false); input.release(); input.unlock(); build.cancel(); player.end(); wantId = 0; views.clear(); views.setOwn(0); hud.mode = 'none'; },
     dispose() { running = false; for (const f of off) f(); views.stop(); input.stop(); },
-    startBuild: (t) => build.startBuild(t), startFill: () => build.startFill(), cancelMode: () => build.cancel(), selectBuilding: (bid) => build.highlight(bid),
+    startBuild: (t) => { watch.stop(); build.startBuild(t); }, startMove: (bid) => { watch.stop(); build.startMove(bid); }, startFill: () => { watch.stop(); build.startFill(); },
+    /** what: {raid:id} | {front:true} */ watch: (what) => { build.cancel(); return watch.start(what); }, cancelMode: () => build.cancel(), selectBuilding: (bid) => build.highlight(bid),
     /** Sınama: pointer lock olmadan fare/kamera girdisi. free(true) ; look(dx,dy) piksel ; fire(bool) ; aim(bool) */
     debugInput: { free(on = true) { input.free = on; }, look(dx, dy) { input.dx += dx; input.dy += dy; }, fire(on) { input.left = !!on; }, aim(on) { input.right = !!on; } },
-    debug: { player, cam, views, world, wp, input, build },
+    debug: { watch, player, cam, views, world, wp, input, build },
   };
   return game;
 }

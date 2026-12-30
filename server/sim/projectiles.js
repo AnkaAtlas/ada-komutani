@@ -8,7 +8,7 @@ const G = 9.81, MAX_PROJ = 1500;
 /** Mermi ekler. Hız toplamdır (taşıyıcı dahil). lag: gecikme telafisi (tik). src: {owner,pid,nationId,name?,ref?} */
 export function addProj(world, wid, x, y, z, vx, vy, vz, src, mul = 1, lag = 0, skipB = null) {
   const S = simOf(world); if (S.proj.length >= MAX_PROJ) return null; const w = WEAPONS[wid], p = S.pool.pop() || {};
-  p.wid = wid; p.w = w; p.x = x; p.y = y; p.z = z; p.sx = x; p.sz = z; p.vx = vx; p.vy = vy; p.vz = vz; p.g = G * w.gravity; p.left = w.range * 1.15; p.owner = src.owner; p.pid = src.pid; p.nationId = src.nationId; p.name = src.name; p.ref = src.ref || null; p.mul = mul; p.lag = lag; p.skipB = skipB; p.ttl = 12;
+  p.wid = wid; p.w = w; p.x = x; p.y = y; p.z = z; p.sx = x; p.sz = z; p.vx = vx; p.vy = vy; p.vz = vz; p.g = G * w.gravity; p.left = w.range * 1.15; p.owner = src.owner; p.pid = src.pid; p.nationId = src.nationId; p.name = src.name; p.ref = src.ref || null; p.inf = !!src.inf; p.mul = mul; p.lag = lag; p.skipB = skipB; p.ttl = 12;
   S.proj.push(p); return p;
 }
 /** Mermi + 'shot' yayını. Çok hızlı atan silahta (>1000/dk) üç atıştan biri izli gösterilir. */

@@ -166,6 +166,11 @@ export function canPlace(nation, type, cx, cz, rot) {
   }
   return { ok: true };
 }
+/** Kurulu bina yeni yere taşınabilir mi (para ve durum hariç); kendi eski yeriyle çakışabilir. */
+export function canMove(nation, b, cx, cz, rot) {
+  if (b.type === 'hq') return { ok: false, err: 'Karargâh taşınamaz' }; if (b.cx === cx && b.cz === cz && b.rot === rot) return { ok: false, err: 'Bina zaten burada' };
+  return canPlace({ ...nation, buildings: nation.buildings.filter((o) => o.id !== b.id) }, b.type, cx, cz, rot);
+}
 /** Doldurulabilir mi: ızgara içi, deniz, sırada değil, karaya (ya da sıradakine / extra'ya) komşu. extra: Set<idx> */
 export function canFill(nation, idx, extra) {
   const cx = idx % GRID, cz = (idx / GRID) | 0;

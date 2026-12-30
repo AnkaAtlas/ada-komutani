@@ -57,6 +57,13 @@ export const buildingUpgradeCost = (type, level) => Math.round(BUILDINGS[type].c
 export const HQ_UPGRADE = { 2: 3000, 3: 10000, 4: 28000, 5: 70000 }; // hedef seviye -> maliyet
 export const MAX_HQ = 5;
 export const SELL_RATIO = 0.5;
+// Cepheye yollanan piyade: devlet başına ve toplam sınır; tecrübeli birlik daha dayanıklı ve isabetlidir (ARMY_AIM: sapma çarpanı)
+export const ARMY_MAX = 12, ARMY_TOTAL = 48, ARMY_HP = 2, ARMY_AIM = 0.7;
+export const INFANTRY_SHARE = 0.5; // yapay zekâ piyadenin vurduğu askerden devletine kalan ödül payı
+export const MOVE_COST_RATIO = 0.1, MOVE_TIME_RATIO = 0.3; // bina taşıma: yatırılan paranın ve kurulum süresinin payı
+/** Binaya bugüne dek yatırılan para */
+export const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? HQ_UPGRADE[l + 1] : buildingUpgradeCost(b.type, l); return c; };
+export const moveCost = (b) => Math.max(25, Math.ceil(invested(b) * MOVE_COST_RATIO));
 
 // Savunma binalarının silahı
 export const DEFENSE = {

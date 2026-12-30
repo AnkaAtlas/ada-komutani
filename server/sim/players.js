@@ -9,6 +9,7 @@ import { hurt, destroy } from './damage.js';
 import { fireProj } from './projectiles.js';
 import { launch } from './missiles.js';
 import { returnRaids } from './raids.js';
+import { returnArmies, armiesOf } from './army.js';
 
 export const PROTECT = 3, COMBAT_LOCK = 8, REGEN_DELAY = 6, REGEN = 14, PARK_TIME = 300, LAG_TICKS = 3, MAX_VEHICLES_OUT = 6;
 const WORLD_R = 26000, OWN_FLAGS = F.CROUCH | F.SPRINT | F.SWIM | F.GEAR | F.BURNER | F.CHUTE | F.AIR;
@@ -28,7 +29,7 @@ export function leavePlayer(world, session) {
   const S = simOf(world), p = S.players.get(session.accountId); if (!p || p.session !== session) return; S.players.delete(session.accountId);
   const v = world.ents.get(session.vehId), e = world.ents.get(session.entId); session.entId = 0; session.vehId = 0; if (v) toStock(world, v); if (e) removeEnt(world, e);
   for (const u of S.units.slice()) if (u.role === 'parked' && !u.driver && u.owner === session.nationId) toStock(world, u);
-  returnRaids(world, S.players.size ? session.nationId : 0); // yoldaki birlikler kaybolmasın (sunucu kapanırken de buradan geçilir)
+  session.watch = null; returnArmies(world, session.nationId); returnRaids(world, S.players.size ? session.nationId : 0); // yoldaki birlikler kaybolmasın (sunucu kapanırken de buradan geçilir)
 }
 /** Aracı dünyadan kaldırıp sahibinin stoğuna döndürür (tek yol: çoğalma olmaz). */
 export function toStock(world, v) { if (v.removed) return; removeEnt(world, v); if (!v.lost) stock(world, world.nations.get(v.owner), v.type, 1); }
@@ -36,12 +37,12 @@ export function toStock(world, v) { if (v.removed) return; removeEnt(world, v); 
 const refill = (p) => { p.mag = {}; p.reserve = {}; p.reloadUntil = 0; };
 const magOf = (p, w) => (p.mag[w] ??= WEAPONS[w].mag), resOf = (p, w) => (p.reserve[w] ??= WEAPONS[w].reserve);
 
-function frontSpot(world, nationId) {
+export function frontSpot(world, nationId) {
   const S = simOf(world); let best = null, bd = -1;
   for (let k = 0; k < 7; k++) { const s = frontSpawn(); let d = 1e9; for (const u of S.units) if (u.nationId !== nationId && u.hp > 0) { const q = (u.x - s[0]) ** 2 + (u.z - s[2]) ** 2; if (q < d) d = q; } d = Math.min(d, 90 * 90); if (d > bd) { bd = d; best = s; } }
   return [best[0], best[1], best[2], Math.atan2(best[0], best[2])]; // merkeze bakar
 }
-function spot(world, p, where) { const n = world.nations.get(p.session.nationId); if (where === 'front') return frontSpot(world, n.id); const s = homeSpawn(n); const o = pushOut(world, s[0] + Math.random() * 4 - 2, s[2] + Math.random() * 4 - 2, 0.5, s[1]); return [o.x, s[1], o.z, s[3]]; }
+function spot(world, p, where, host = 0) { const n = world.nations.get(host || p.session.nationId); if (where === 'front') return frontSpot(world, p.session.nationId); const s = homeSpawn(n); const o = pushOut(world, s[0] + Math.random() * 4 - 2, s[2] + Math.random() * 4 - 2, 0.5, s[1]); return [o.x, s[1], o.z, s[3]]; }
 /** Yaya varlığı oluşturur ve istemciyi oraya taşır. */
 function makeFoot(world, p, x, y, z, yaw) {
   const e = addEnt(world, 'player', p.session.nationId, x, y, z, yaw, { pid: p.session.accountId, role: 'player' }); e.maxHp = Math.round(PLAYER_HP * branchMul(world, e.nationId, 'land')); e.hp = e.maxHp; e.sub = WEAPON_INDEX[p.weapon];
@@ -146,13 +147,26 @@ export function handleFlare(world, session) { const p = playerOf(world, session)
 
 // ---------- İşlemler ----------
 const inCombat = (world, p) => world.time - p.hurtAt < COMBAT_LOCK;
-export function deploy(world, p, where) {
-  if (where !== 'front' && where !== 'home') return err('Geçersiz bölge'); const s = p.session, e = world.ents.get(s.entId);
-  if (s.vehId) return err('Önce araçtan in'); if (!e) { p.where = where; return ok({ respawnAt: s.respawnAt }); }
+/** where: front | home | ally (to: müttefik devlet) */
+export function deploy(world, p, where, to = 0) {
+  if (where !== 'front' && where !== 'home' && where !== 'ally') return err('Geçersiz bölge'); const s = p.session, e = world.ents.get(s.entId), ally = where === 'ally';
+  if (ally && (!world.nations.has(to) || relStatus(world, s.nationId, to) !== 'ally')) return err('Yalnız müttefikinin üssüne gidebilirsin');
+  if (s.vehId) return err('Önce araçtan in'); if (!e && ally) return err('Önce yeniden doğmalısın'); if (!e) { p.where = where; return ok({ respawnAt: s.respawnAt }); }
   if (inCombat(world, p)) return err('Çatışmadayken intikal edilemez: 8 saniye hasar almadan bekle');
-  const q = spot(world, p, where); placeEnt(world, e, q[0], q[1], q[2], q[3]); e.flags = 0; e.hp = Math.max(e.hp, e.maxHp * 0.5); e.protUntil = world.time + PROTECT; p.fresh = true; p.where = where; p.bail = 0; refill(p); resetMove(world, p, e); return ok({ x: e.x, z: e.z });
+  endWatch(p); const q = spot(world, p, where, ally ? to : 0); placeEnt(world, e, q[0], q[1], q[2], q[3]); e.flags = 0; e.hp = Math.max(e.hp, e.maxHp * 0.5); e.protUntil = world.time + PROTECT; p.fresh = true; p.where = ally ? 'home' : where; p.bail = 0; refill(p); resetMove(world, p, e); return ok({ x: e.x, z: e.z });
 }
-function board(world, p, v) { const e = world.ents.get(p.session.entId); if (e) { p.footHp = e.hp; removeEnt(world, e); } const s = p.session; s.entId = 0; s.vehId = v.id; v.driver = s.accountId; v.pid = s.accountId; v.nationId = s.nationId; v.role = 'player'; setFlag(v, F.DRIVEN, true); v.stirAt = world.time; p.reloadUntil = 0; p.bail = 0; resetMove(world, p, v); }
+
+// ---------- Uzaktan izleme ----------
+/** args: {raid:id} | {front:true} | {} (bitir). İzlerken asker olduğu yerde durur; vurulursa izleme biter. */
+export function watch(world, p, args) {
+  const s = p.session, e = world.ents.get(s.entId); if (!args.raid && !args.front) { endWatch(p); return ok(); } if (s.vehId) return err('İzlemek için önce araçtan in'); if (!e) return err('Önce yeniden doğmalısın'); if (inCombat(world, p)) return err('Çatışmadayken izlenemez: 8 saniye hasar almadan bekle');
+  const w = { raid: args.raid || 0, x: 0, z: 0, t0: world.time }; if (!aimWatch(world, p, w)) return err(w.raid ? 'Baskın bulunamadı' : 'Cephede piyaden yok'); s.watch = w; return ok({ x: w.x, z: w.z });
+}
+function aimWatch(world, p, w) {
+  const S = simOf(world), id = p.session.nationId; if (!w.raid) { w.x = w.z = 0; return armiesOf(S).has(id); } const r = S.raids.find((q) => q.id === w.raid && q.from === id && q.state !== 'return'), to = r && world.nations.get(r.to); if (!to) return false; w.x = to.x; w.z = to.z; return true;
+}
+export function endWatch(p, why = '') { const s = p.session; if (!s.watch) return; s.watch = null; s.send({ t: 'watch', on: false, why }); }
+function board(world, p, v) { endWatch(p); const e = world.ents.get(p.session.entId); if (e) { p.footHp = e.hp; removeEnt(world, e); } const s = p.session; s.entId = 0; s.vehId = v.id; v.driver = s.accountId; v.pid = s.accountId; v.nationId = s.nationId; v.role = 'player'; setFlag(v, F.DRIVEN, true); v.stirAt = world.time; p.reloadUntil = 0; p.bail = 0; resetMove(world, p, v); }
 const PAD = { sea: 6, land: 3, heli: 4, plane: 5 };
 export function spawnVehicle(world, n, p, type) {
   if (!VEHICLE_TYPES.includes(type)) return err('Bilinmeyen araç'); const s = p.session, e = world.ents.get(s.entId); if (s.vehId) return err('Zaten bir araçtasın'); if (!e) return err('Önce yeniden doğmalısın');
@@ -203,6 +217,7 @@ export function stepPlayers(world, dt) {
       if (e.cls === 'soldier') stepFoot(world, p, e, dt); else if (!e.removed) stepDriven(world, S, p, e, dt);
     }
     s.lastHurt = p.hurtAt; S.obs.push(p); p.x = p.lx; p.z = p.lz;
+    if (s.watch) { if (!e || e.removed || p.hurtAt > s.watch.t0) endWatch(p, 'Askerin vuruldu, izleme bitti'); else if (!aimWatch(world, p, s.watch)) endWatch(p, s.watch.raid ? 'Baskın bitti, birlikler dönüyor' : 'Cephede piyaden kalmadı'); else S.obs.push(s.watch); }
     sendYou(world, p, entOf(world, p));
   }
   for (let i = S.units.length - 1; i >= 0; i--) { const u = S.units[i]; if (u.role === 'parked') { if (now - u.parkedAt > PARK_TIME) toStock(world, u); } else if (u.role === 'wreck') stepWreck(world, u, dt); }

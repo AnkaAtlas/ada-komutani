@@ -7,6 +7,7 @@ import { simOf, addEnt, removeEnt, rnd, pick, setFlag, F, seenBy, gridMove } fro
 import { groundY, insideBox, supportY } from './collide.js';
 import { initSoldier, initVehicle, stepUnitAI } from './ai.js';
 import { reward } from './damage.js';
+import { armiesOf } from './army.js';
 
 export const FRONT_MIN = 14, FRONT_MAX = 40;
 export const frontOf = (S) => S.front || (S.front = { squads: [], nextWave: 0, nextVeh: 0, kills: 0, pool: [], poolAt: 0, asleep: false });
@@ -33,8 +34,8 @@ function spawnSquad(world, S, F1, size) {
   } F1.squads.push(sq); return n;
 }
 export function stepFront(world, dt) {
-  const S = simOf(world), F1 = frontOf(S), now = world.time, watched = seenBy(S, 0, 0, 1500); let men = 0, veh = 0; for (const u of S.units) if (u.role === 'front') u.cls === 'soldier' ? men++ : veh++;
-  const online = S.players.size, target = Math.min(FRONT_MAX, FRONT_MIN + online * 5);
+  const S = simOf(world), F1 = frontOf(S), now = world.time, army = armiesOf(S).size, watched = army > 0 || seenBy(S, 0, 0, 1500); let men = 0, veh = 0; for (const u of S.units) if (u.role === 'front') u.cls === 'soldier' ? men++ : veh++;
+  const online = S.players.size, target = Math.min(FRONT_MAX, FRONT_MIN + (online + army) * 5);
   if (now >= F1.nextWave) { F1.nextWave = now + rnd(2, 5); if (men < target) for (let k = 0; k < (men < target * 0.5 ? 3 : 1) && men < target; k++) men += spawnSquad(world, S, F1, Math.min(target - men, 3 + (Math.random() * 3 | 0))); }
   if (!watched) return; // kimse görmüyor: askerler oldukları yerde bekler
   if (now >= F1.nextVeh) { const first = !F1.nextVeh; F1.nextVeh = now + rnd(70, 130); if (!first && online && veh < (online > 3 ? 3 : 2)) { const nid = pick(nations(world, F1)), s = frontSpawn(); if (S.obs.every((p) => Math.hypot(p.x - s[0], p.z - s[2]) > 100)) { const e = addEnt(world, Math.random() < 0.65 ? 'jeep' : 'apc', nid, s[0], s[1], s[2], Math.atan2(s[0], s[2]), { role: 'front' }); initVehicle(e, {}); [e.ai.gx, e.ai.gz] = dry(170); } } }
