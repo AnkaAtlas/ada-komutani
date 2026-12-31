@@ -1,6 +1,6 @@
 // Ayarlar: ekran settings.js SCHEMA ve KEY_DEFS'ten kendiliğinden üretilir, değişiklik anında uygulanır.
-import { SCHEMA, KEY_DEFS } from '../../settings.js';
-import { h, button, segmented, setText, setAttr, show, keyName, toggle } from '../dom.js';
+import { SCHEMA, KEY_DEFS, normalizeTabOrder, stepTabOrder } from '../../settings.js';
+import { h, icon, button, segmented, sync, setText, setAttr, setOff, show, keyName, toggle } from '../dom.js';
 const KG = { 'Hareket ve sürüş': ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch', 'brake', 'use'], 'Uçuş ve silah': ['rollLeft', 'rollRight', 'gear', 'flare', 'lock', 'reload', 'view', 'freeLook'], 'Ekranlar': ['tablet', 'map', 'build', 'chat'] };
 export default {
   id: 'settings', name: 'Ayarlar', keys: [],
@@ -21,10 +21,30 @@ export default {
         box.append(rows[i.id] = h('div', { class: 'set' }, h('label', { for: id }, i.name), c));
       }
     }
+    const tabMeta = new Map((ctx.tabletTabs || []).map((t) => [t.id, t])), defTabIds = (ctx.tabletTabs || []).map((t) => t.id);
+    const tabList = h('div', { class: 'taborder-list' }), tabReset = button('Varsayılan sıraya dön', () => { settings.set('tabOrder', []); ctx.ui.notify('Tablet sekme sırası varsayılana döndü', 'info'); }, { cls: 'light' });
+    if (groups['Arayüz'] && defTabIds.length) {
+      groups['Arayüz'].append(h('div', { class: 'taborder' }, h('div', { class: 'taborder-head' }, h('h3', null, 'Tablet Sekme Sırası'), tabReset), h('p', { class: 'note' }, 'Sol sekme çubuğundaki sekmeleri sürükleyip bırakarak veya aşağıdaki oklarla sırasını kişiselleştirebilirsin.'), tabList));
+    }
     const kbox = groups['Tuşlar'] = h('div', { class: 'keycols' }); body.append(kbox); let wait = null; const stopWait = () => { if (wait) { toggle(kb[wait], 'wait', false); wait = null; ctx.captureKey = null; refresh(); } }, all = new Set(Object.values(KG).flat()), rest = Object.keys(KEY_DEFS).filter((k) => !all.has(k)); if (rest.length) KG['Diğer'] = rest;
     for (const [t, L] of Object.entries(KG)) kbox.append(h('div', null, h('h3', null, t), L.filter((k) => KEY_DEFS[k]).map((k) => { const b = kb[k] = h('button', { type: 'button', class: 'keyb', onclick: () => { stopWait(); wait = k; toggle(b, 'wait', true); setText(b, 'Yeni tuşa bas'); ctx.captureKey = (e) => { if (e.code !== 'Escape') { const old = Object.keys(settings.keys).find((o) => o !== k && settings.keys[o] === e.code); settings.setKey(k, e.code); if (old) ctx.ui.notify(`${keyName(e.code)} tuşu "${KEY_DEFS[old][0]}" ile yer değiştirdi`, 'info'); } stopWait(); }; } }); setAttr(b, 'aria-label', KEY_DEFS[k][0] + ' tuşunu değiştir'); return h('div', { class: 'set' }, h('span', null, KEY_DEFS[k][0]), b); })));
     kbox.append(h('p', { class: 'note' }, 'Değiştirmek için tuşa tıkla, sonra yeni tuşa bas. Esc vazgeçer. Silahlar 1, 2, 3 ile seçilir; Esc fareyi serbest bırakır.'));
     function refresh() { for (const g in groups) show(groups[g], g === tab); for (const k in set) set[k](settings.v[k]); const po = document.documentElement.classList.contains('potato'); for (const k of ['shadows', 'bloom']) show(rows[k], !po); // patates modunda karşılığı yok
+      if (defTabIds.length) {
+        const order = normalizeTabOrder(settings.v.tabOrder, defTabIds);
+        const isDef = order.every((id, i) => id === defTabIds[i]);
+        setOff(tabReset, isDef, isDef ? 'Sekmeler zaten varsayılan sırada' : '');
+        sync(tabList, order, (id) => id, (id) => {
+          const meta = tabMeta.get(id) || { id, name: id, icon: id };
+          const r = { idx: h('span', { class: 'tord-idx' }), nm: h('strong', null, meta.name), up: button('▲', () => settings.set('tabOrder', stepTabOrder(settings.v.tabOrder, defTabIds, id, -1)), { cls: 'light', title: 'Yukarı taşı' }), dn: button('▼', () => settings.set('tabOrder', stepTabOrder(settings.v.tabOrder, defTabIds, id, 1)), { cls: 'light', title: 'Aşağı taşı' }) };
+          setAttr(r.up, 'aria-label', `${meta.name} sekmesini yukarı taşı`); setAttr(r.dn, 'aria-label', `${meta.name} sekmesini aşağı taşı`);
+          const e = h('div', { class: 'taborder-row' }, r.idx, icon(meta.icon), r.nm, r.up, r.dn); e.r = r; return e;
+        }, (e, id) => {
+          const i = order.indexOf(id);
+          setText(e.r.idx, `${i + 1}.`);
+          setOff(e.r.up, i === 0, ''); setOff(e.r.dn, i === order.length - 1, '');
+        });
+      }
       for (const k in kb) if (wait !== k) setText(kb[k], keyName(settings.keys[k])); setText(full.label, document.fullscreenElement ? 'Tam ekrandan çık' : 'Tam ekran'); }
     document.addEventListener('fullscreenchange', refresh); return { refresh, hide: stopWait, open: (a) => { if (names[a]) { tab = a; seg.set(a); refresh(); } } };
   },

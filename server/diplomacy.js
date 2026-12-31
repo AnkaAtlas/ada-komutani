@@ -1,16 +1,20 @@
-// İlişki geçişleri: ittifak, düşmanlık, savaş, barış. Her geçiş rel yayını + gerekiyorsa haber ve banner üretir.
-import { WAR_PREP, AI_PERSONALITIES } from '../shared/config.js';
+// İlişki geçişleri: ittifak, düşmanlık, savaş, barış ve müttefik asker talepleri. Her geçiş rel yayını + gerekiyorsa haber ve banner üretir.
+import { WAR_PREP, AI_PERSONALITIES, UNITS, MAX_SAFE_AMOUNT } from '../shared/config.js';
 import { relKey, relation, relStatus, isShielded, isOnline, rootOf, isActiveAI } from './world.js';
 import { repChange } from './rules.js';
 import { marketImpact } from './market.js';
 
 export const OFFER_LIFE = 120, OFFER_COOLDOWN = 60, REJECT_COOLDOWN = 180, TRUCE = 180, MAX_ALLIES = null, AFK_CEASEFIRE = 600;
+export const TROOP_REQ_LIFE = 180, TROOP_REQ_COOLDOWN = 45, TROOP_REQ_REJECT_COOLDOWN = 90;
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
-export const resetDiplomacy = (world) => cools.delete(world);
+export const resetDiplomacy = (world) => { cools.delete(world); world.troopRequests?.clear?.(); };
 const cools = new WeakMap(); // world -> Map("tür:kimden:kime" -> bitiş)
 const coolMap = (w) => { let m = cools.get(w); if (!m) cools.set(w, m = new Map()); return m; };
 const cooling = (w, k) => Math.max(0, Math.ceil((coolMap(w).get(k) || 0) - w.time));
 const setCool = (w, k, s) => coolMap(w).set(k, w.time + s);
+const reqMap = (w) => (w.troopRequests instanceof Map ? w.troopRequests : (w.troopRequests = new Map()));
+let aiTroopHandler = null;
+export function setTroopRequestHandler(fn) { const prev = aiTroopHandler; aiTroopHandler = typeof fn === 'function' ? fn : null; return prev; }
 
 export function setRel(world, a, b, patch) {
   const k = relKey(a, b), r = { status: 'peace', since: world.time, warAt: 0, by: 0, offer: null, ...world.relations.get(k), ...patch };
@@ -139,7 +143,109 @@ export function diploAct(world, nation, a, otherId) {
 }
 export const DIPLO_OPS = new Set(Object.keys(OPS));
 
-/** Teklif zaman aşımı ve çevrimdışı taraf için ateşkes. ~1 sn'de bir çağrılır. */
+// ---------- Müttefik asker talepleri ----------
+const activeNation = (world, n) => !!n && !n.eliminated && (!n.isAI || isActiveAI(world, n));
+
+/** Bir devletin bekleyen gelen/giden asker talepleri (JSON-güvenli) */
+export function troopRequestsFor(world, nationId) {
+  const incoming = [], outgoing = [], m = world.troopRequests;
+  if (m instanceof Map) {
+    for (const r of m.values()) {
+      if (r.expiresAt <= world.time) continue;
+      if (r.to === nationId) incoming.push({ ...r });
+      else if (r.from === nationId) outgoing.push({ ...r });
+    }
+  }
+  return { incoming, outgoing };
+}
+
+/** Müttefikten asker talep eder (oyuncu -> AI, oyuncu -> oyuncu, AI -> oyuncu). */
+export function createTroopRequest(world, fromNation, toNation, unit = 'rifleman', count = 1, reason = '') {
+  const from = rootOf(world, fromNation), to = rootOf(world, toNation);
+  if (!from || !to) return err('Böyle bir devlet yok');
+  if (!activeNation(world, from) || !activeNation(world, to)) return err('Bu devlet yok edildi');
+  if (from.id === to.id) return err('Kendi devletinden asker talep edemezsin');
+  if (relStatus(world, from.id, to.id) !== 'ally') return err('Yalnız müttefiklerinden asker talep edebilirsin');
+  const uKey = unit === 'soldier' ? 'rifleman' : unit;
+  if (typeof uKey !== 'string' || !Object.hasOwn(UNITS, uKey) || !UNITS[uKey].from) return err('Bilinmeyen birlik');
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_SAFE_AMOUNT) return err('Geçersiz miktar');
+  const cKey = `req:${from.id}:${to.id}`, cd = cooling(world, cKey);
+  if (cd) return err(`Bu müttefikten yeniden asker istemek için ${cd} sn bekle`);
+  const m = reqMap(world);
+  for (const r of m.values()) if (r.from === from.id && r.to === to.id && r.expiresAt > world.time) return err('Bu müttefikte zaten bekleyen bir asker talebin var');
+  const cleanReason = typeof reason === 'string' ? reason.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 140) : '';
+
+  if (isActiveAI(world, to)) {
+    setCool(world, cKey, TROOP_REQ_COOLDOWN);
+    const fn = world.aiApi?.onTroopRequest || aiTroopHandler;
+    if (!fn) {
+      const msg = `${to.name} şu an asker gönderecek durumda değil.`;
+      banner(world, from, 'Asker talebi reddedildi', msg, 'info');
+      return ok({ status: 'declined', accepted: false, sent: 0, unit: uKey, message: msg });
+    }
+    const res = fn(world, to, from, uKey, count, cleanReason) || { accepted: false, sent: 0 };
+    const sent = Number.isSafeInteger(res.sent) && res.sent > 0 ? res.sent : 0;
+    const sentUnit = typeof res.unit === 'string' && Object.hasOwn(UNITS, res.unit) ? res.unit : uKey;
+    const msg = res.message || (sent > 0 ? `${to.name}, ${sent} ${UNITS[sentUnit].name} gönderdi.` : `${to.name} asker talebini reddetti.`);
+    if (sent > 0) {
+      banner(world, from, 'Müttefik desteği', msg, 'ally');
+      world.out.news(`${to.name}, müttefiki ${from.name} devletine ${sent} ${UNITS[sentUnit].name} gönderdi.`, 'ally', [to.id, from.id]);
+      return ok({ status: 'sent', accepted: true, sent, unit: sentUnit, message: msg, ...(res.raidId ? { raidId: res.raidId } : {}) });
+    }
+    banner(world, from, 'Asker talebi reddedildi', msg, 'info');
+    return ok({ status: 'declined', accepted: false, sent: 0, unit: sentUnit, message: msg });
+  }
+
+  const id = (world.nextTroopReqId = (world.nextTroopReqId || 0) + 1);
+  const req = { id, from: from.id, fromName: from.name, fromAI: !!from.isAI, to: to.id, toName: to.name, unit: uKey, count, reason: cleanReason, createdAt: world.time, expiresAt: world.time + TROOP_REQ_LIFE };
+  m.set(id, req); setCool(world, cKey, TROOP_REQ_COOLDOWN);
+  world.out.me(to); if (!from.isAI) world.out.me(from);
+  banner(world, to, 'Asker talebi', `${from.name} senden ${count} ${UNITS[uKey].name} istiyor${cleanReason ? ` (${cleanReason})` : ''}. Diplomasi ekranından yanıtla.`, 'ally');
+  return ok({ status: 'pending', request: { ...req } });
+}
+
+/** Gelen asker talebini kabul eder (birlikleri sevk eder) ya da reddeder. */
+export function respondTroopRequest(world, nation, { id, accept } = {}) {
+  const n = rootOf(world, nation);
+  if (!activeNation(world, n)) return err('Bu devlet yok edildi');
+  const m = reqMap(world), req = Number.isSafeInteger(id) ? m.get(id) : null;
+  if (!req || req.to !== n.id) return err('Böyle bir asker talebi yok');
+  if (typeof accept !== 'boolean') return err('Geçersiz yanıt');
+  const from = rootOf(world, world.nations.get(req.from));
+  if (req.expiresAt <= world.time || !activeNation(world, from) || relStatus(world, n.id, from.id) !== 'ally') {
+    m.delete(id); world.out.me(n); if (from && !from.isAI) world.out.me(from);
+    return err('Bu asker talebi artık geçersiz');
+  }
+  if (!accept) {
+    m.delete(id); setCool(world, `req:${from.id}:${n.id}`, TROOP_REQ_REJECT_COOLDOWN);
+    if (from.isAI && from.brain?.mood) from.brain.mood[n.id] = Math.max(-1, (from.brain.mood[n.id] || 0) - 0.08);
+    world.out.me(n); if (!from.isAI) world.out.me(from);
+    banner(world, from, 'Asker talebi reddedildi', `${n.name}, ${req.count} ${UNITS[req.unit].name} talebini reddetti.`, 'info');
+    world.aiApi?.onTroopRequestResult?.(world, from, n, req, false);
+    return ok({ accepted: false, id });
+  }
+  const have = n.units[req.unit] || 0;
+  if (have < req.count) return err(`Stokta yeterli ${UNITS[req.unit].name} yok (${req.count} gerekli)`);
+  let raidId = null;
+  if (world.simApi) {
+    const r = world.simApi.simAct(world, n, 'aid', { to: from.id, units: { [req.unit]: req.count } }, null);
+    if (!r?.ok) return err(r?.err || 'Asker gönderilemedi');
+    raidId = r.data?.id || null;
+  } else {
+    n.units[req.unit] = have - req.count; if (n.units[req.unit] <= 0) delete n.units[req.unit];
+    from.units[req.unit] = (from.units[req.unit] || 0) + req.count;
+    world.dirty.add(n.id); world.dirty.add(from.id);
+  }
+  m.delete(id); repChange(world, n, 1);
+  if (from.isAI && from.brain?.mood) from.brain.mood[n.id] = Math.min(1, (from.brain.mood[n.id] || 0) + 0.25);
+  world.out.me(n); if (!from.isAI) world.out.me(from);
+  world.out.news(`${n.name}, müttefiki ${from.name} devletine ${req.count} ${UNITS[req.unit].name} gönderdi.`, 'ally', [n.id, from.id]);
+  banner(world, from, 'Asker takviyesi yolda', `${n.name} talebini kabul etti ve ${req.count} ${UNITS[req.unit].name} gönderdi.`, 'ally');
+  world.aiApi?.onTroopRequestResult?.(world, from, n, req, true);
+  return ok({ accepted: true, id, sent: req.count, unit: req.unit, ...(raidId ? { raidId } : {}) });
+}
+
+/** Teklif zaman aşımı, asker talebi temizliği ve çevrimdışı taraf için ateşkes. ~1 sn'de bir çağrılır. */
 export function stepDiplomacy(world) {
   for (const [k, r] of [...world.relations]) {
     const [aId, bId] = k.split(':').map(Number), a = world.nations.get(aId), b = world.nations.get(bId);
@@ -148,6 +254,16 @@ export function stepDiplomacy(world) {
     if (r.status !== 'war') continue;
     const gone = [a, b].find((n) => !isOnline(world, n) && world.time - Math.max(n.lastOnline || 0, r.since, world.startedAt || 0) > AFK_CEASEFIRE);
     if (gone) makePeace(world, a, b, `${gone.name} yokken savaş donduruldu: ${a.name} ile ${b.name} arasında ateşkes.`);
+  }
+  if (world.troopRequests instanceof Map && world.troopRequests.size) {
+    for (const [id, r] of [...world.troopRequests]) {
+      const from = world.nations.get(r.from), to = world.nations.get(r.to);
+      if (world.time >= r.expiresAt || !activeNation(world, from) || !activeNation(world, to) || relStatus(world, r.from, r.to) !== 'ally') {
+        world.troopRequests.delete(id);
+        if (to && !to.isAI) world.out.me(to);
+        if (from && !from.isAI) world.out.me(from);
+      }
+    }
   }
   const m = coolMap(world); if (m.size > 500) for (const [k, t] of m) if (t < world.time) m.delete(k);
 }

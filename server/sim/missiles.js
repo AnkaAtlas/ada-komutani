@@ -1,6 +1,7 @@
 // Güdümlü füze, torpido, bomba: snap'te görünen varlıklar.
 import { WEAPONS, DAMAGE_MUL, FLARES, BUILDINGS } from '../../shared/config.js';
 import { WEAPON_INDEX } from '../../shared/protocol.js';
+import { relStatus } from '../world.js';
 import { simOf, addEnt, removeEnt, emitBoom, queryUnits, setYPR } from './state.js';
 import { sweepStatic, segUnit, distUnit, groundY, buildingAt, H } from './collide.js';
 import { hurt, explode, damageBuilding } from './damage.js';
@@ -25,7 +26,7 @@ const D = { t: 0 };
 /** Süpürülmüş yol üzerinde birliğe doğrudan isabet; en yakın birlik ya da null, t D.t'de */
 function sweepUnits(world, S, e, ox, oy, oz, ex, ey, ez, low) {
   const q = queryUnits(S, ex, ez, 85, S.q2); let hit = null; D.t = 2;
-  for (let i = 0; i < q.length; i++) { const u = q[i]; if (u.id === e.owner || u.hp <= 0 || u.nationId === e.nationId) continue; const t = segUnit(u, ox, oy, oz, ex, ey, ez, u.x, u.y, u.z, low); if (t >= 0 && t < D.t) { D.t = t; hit = u; } }
+  for (let i = 0; i < q.length; i++) { const u = q[i]; if (u.id === e.owner || u.hp <= 0 || relStatus(world, u.nationId, e.nationId) === 'self') continue; const t = segUnit(u, ox, oy, oz, ex, ey, ez, u.x, u.y, u.z, low); if (t >= 0 && t < D.t) { D.t = t; hit = u; } }
   return hit;
 }
 function detonate(world, e, x, y, z, unit, b, n, k) {

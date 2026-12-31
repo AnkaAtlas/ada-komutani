@@ -3,7 +3,7 @@ import { WEAPONS } from '../shared/config.js';
 import { packCells, countLand, hqLevel } from '../shared/terrain.js';
 import { relStatus, isOnline, rootOf, islandsOf } from './world.js';
 import { act, settleOffline } from './rules.js';
-import { banner } from './diplomacy.js';
+import * as diplo from './diplomacy.js';
 import { govView } from './governor.js';
 import { cleanIp, clientIp } from './bans.js';
 import { tokenHash } from './auth.js';
@@ -70,11 +70,11 @@ export function createNetServer({ world, sim, auth, bans = null, log = console.e
       }
     },
     news(text, kind = 'event', nations = []) { const n = { time: world.time, text, kind, nations }; world.news.push(n); if (world.news.length > NEWS_MAX) world.news.splice(0, world.news.length - NEWS_MAX); all({ t: 'news', n }); },
-    nation(n) { nationDirty.add(n.id); }, me(n) { n = rootOf(world, n); if (!n.isAI) meDirty.add(n.id); },
+    nation(n) { nationDirty.add(n.id); }, me(n) { n = rootOf(world, n); if (n && !n.isAI) meDirty.add(n.id); },
     /** Beklemeden yayınla: ada el değiştirirken sıra önemlidir */ nationNow(n) { nationDirty.delete(n.id); lastNation.set(n.id, performance.now()); all({ t: 'nation', n: detail(world, n) }); },
   };
 
-  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power, gov: govView(c), units: c === n ? undefined : c.units })) }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
+  const sendMe = (s, n) => { const isl = islandsOf(world, n), me = { ...mine(n), income: isl.reduce((k, c) => k + c.income, 0), islands: isl.map((c) => ({ id: c.id, income: c.income, power: c.power, gov: govView(c), units: c === n ? undefined : c.units })), troopRequests: diplo.troopRequestsFor ? diplo.troopRequestsFor(world, n.id) : { incoming: [], outgoing: [] } }, str = JSON.stringify({ t: 'me', me }); s.meAt = performance.now(); if (str !== s.meLast) { s.meLast = str; raw(s, str); } };
   /** Birleştirilmiş yayınlar; her tikte çağrılır. */
   function flush() {
     const now = performance.now();
@@ -107,14 +107,14 @@ export function createNetServer({ world, sim, auth, bans = null, log = console.e
       market: world.market, weather: world.weather, players: playerList(), news: world.news, chat: world.chat,
     });
     sendMe(s, n); guard('katılma', () => sim.joinPlayer(world, s)); players(); nationDirty.add(n.id);
-    if (gain > 0 && away > 60) banner(world, n, 'Hoş geldin komutan', `Sen yokken (${away >= 3600 ? (away / 3600).toFixed(1).replace('.', ',') + ' saat' : Math.round(away / 60) + ' dk'}) üssün ${gain} $ kazandı.`, 'money');
+    if (gain > 0 && away > 60) diplo.banner(world, n, 'Hoş geldin komutan', `Sen yokken (${away >= 3600 ? (away / 3600).toFixed(1).replace('.', ',') + ' saat' : Math.round(away / 60) + ' dk'}) üssün ${gain} $ kazandı.`, 'money');
     return s;
   }
   const deny = (ws, err, ban = false) => { ws.send(JSON.stringify({ t: 'denied', err, ban }), () => {}); ws.close(4003, 'denied'); return null; };
 
   function chat(s, m) {
     if (typeof m.text !== 'string' || (m.ch !== 'all' && m.ch !== 'ally')) return; const text = m.text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, CHAT_LEN); if (!text) return;
-    const n = world.nations.get(s.nationId); if (!s.chatOk()) return banner(world, n, 'Yavaş ol komutan', 'Çok hızlı mesaj gönderiyorsun.', 'bad');
+    const n = world.nations.get(s.nationId); if (!s.chatOk()) return diplo.banner(world, n, 'Yavaş ol komutan', 'Çok hızlı mesaj gönderiyorsun.', 'bad');
     const c = { time: world.time, from: n.id, name: s.name, color: n.color, ch: m.ch, text };
     if (m.ch === 'all') { world.chat.push(c); if (world.chat.length > CHAT_MAX) world.chat.shift(); return all({ t: 'chat', c }); }
     for (const o of world.sessions.values()) if (o === s || relStatus(world, s.nationId, o.nationId) === 'ally') o.send({ t: 'chat', c });

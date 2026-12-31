@@ -6,6 +6,7 @@ import {
 import { canPlace, footprintCells, footprintSize, hqLevel, hqOf, countLand } from '../../shared/terrain.js';
 import { relation, relStatus, isShielded, isOnline, isActive, observed, buildingMaxHp, activeBuilding, islandsOf, isActiveAI, isEliminatedAI } from '../world.js';
 import { act, addMoney, addScore, buildingDestroyed, nationPower, repairCost, repChange, stockCap, foldName } from '../rules.js';
+import * as DIP from '../diplomacy.js';
 import { withStatus, makePeace, banner, warBlock } from '../diplomacy.js';
 
 export const AI_INCOME_MUL = 1;
@@ -185,6 +186,8 @@ function diplomacy(world, n, st) {
     }
     if (s === 'peace' && allyScore(world, n, h) > 0.4 && act(world, n, 'ally', { to: h.id }).ok) { h.aiTalkAt = world.time + 240; say(world, n, h, pick(HELLO)); return; }
   }
+  // Müttefik insandan asker talebi: savaşta, saldırı altında veya ordusu zayıflamışsa (wars.length dönüşünden ÖNCE!)
+  if (maybeRequestAllyTroops(world, n, st)) return;
   if (wars.length) return;
   if (Math.random() < p.aggression * 0.35 && tryWar(world, n, st)) return;
   if (allies.length < 2 && Math.random() < p.loyalty * 0.3) { const o = pick(st.ais); if (o && o !== n && isActiveAI(world, o) && relStatus(world, n.id, o.id) === 'peace' && allyScore(world, n, o) > 0.3) act(world, n, 'ally', { to: o.id }); }
@@ -251,6 +254,121 @@ function wars(world, st) {
   if (st.fights.size > 200) for (const [k, f] of st.fights) if (world.time - f.seen > 60) st.fights.delete(k);
 }
 
+// ---------- Müttefik Asker Talepleri ----------
+/**
+ * Oyuncu veya müttefik bir AI'den asker istediğinde AI'nin vereceği yanıtı değerlendirir.
+ * Stok ve ev savunma rezervini (saldırı altında / savaşta / barışta) hesaba katarak tam, kısmi veya ret kararı verir.
+ */
+export function handleTroopRequest(world, ai, requester, unit = 'rifleman', count = 1, _reason = '') {
+  const u = unit === 'soldier' ? 'rifleman' : unit;
+  if (!isActiveAI(world, ai)) return { accepted: false, sent: 0, unit: u, message: 'Bu devlet artık aktif değil.' };
+  if (!requester || requester.eliminated || relStatus(world, ai.id, requester.id) !== 'ally') {
+    return { accepted: false, sent: 0, unit: u, message: 'Yalnız müttefiklerine asker gönderebilir.' };
+  }
+  const def = UNITS[u];
+  if (!def || !def.from) return { accepted: false, sent: 0, unit: u, message: 'Geçersiz birlik türü.' };
+  const want = Math.max(1, Math.floor(Number(count) || 1));
+  const have = ai.units?.[u] || 0;
+  if (have <= 0) {
+    if (!requester.isAI) say(world, ai, requester, `Elimizde hiç ${def.name} kalmadı komutan, şu an gönderemiyoruz.`);
+    return { accepted: false, sent: 0, unit: u, message: `${ai.name} stokta ${def.name} olmadığı için takviye gönderemedi.` };
+  }
+  const p = P(ai), mood = brainOf(ai).mood[requester.id] || 0;
+  const atWarNow = withStatus(world, ai.id, 'war').length > 0;
+  const underAttack = world.time - (world.raidedAt?.get(ai.id) ?? -1e9) < 120;
+  let reserve;
+  if (underAttack) {
+    reserve = have <= 2 ? have : Math.max(2, Math.ceil(have * (0.65 - p.loyalty * 0.1)));
+  } else if (atWarNow) {
+    reserve = have <= 1 ? have : Math.ceil(have * Math.max(0.25, 0.45 - p.loyalty * 0.15 - Math.max(0, mood) * 0.05));
+  } else {
+    reserve = Math.floor(have * Math.max(0.1, 0.3 - p.loyalty * 0.15 - Math.max(0, mood) * 0.1));
+  }
+  const spare = Math.max(0, have - reserve);
+  const sendCount = Math.min(want, spare);
+  if (sendCount <= 0) {
+    const msg = underAttack
+      ? `${ai.name} şu an saldırı altında olduğu için ${def.name} ayıramadı.`
+      : atWarNow
+        ? `${ai.name} kendi cephesi için ${def.name} birliklerini tutmak zorunda kaldı.`
+        : `${ai.name} savunma rezervi nedeniyle şu an ${def.name} ayıramadı.`;
+    if (!requester.isAI) say(world, ai, requester, underAttack ? 'Adamız saldırı altında komutan, şu an birlik ayıramıyoruz!' : 'Mevcut savunmamız sınırda, şu an birlik gönderemiyoruz.');
+    return { accepted: false, sent: 0, unit: u, message: msg };
+  }
+  let raidId = 0;
+  if (world.simApi) {
+    const r = act(world, ai, 'aid', { to: requester.id, units: { [u]: sendCount } });
+    if (!r.ok) return { accepted: false, sent: 0, unit: u, message: r.err || 'Takviye gönderilemedi.' };
+    raidId = r.data?.id || 0;
+  } else {
+    ai.units[u] = have - sendCount;
+    if (ai.units[u] <= 0) delete ai.units[u];
+    requester.units[u] = (requester.units[u] || 0) + sendCount;
+    world.dirty.add(ai.id); world.dirty.add(requester.id);
+    world.out.me(requester);
+  }
+  const partial = sendCount < want;
+  const chatMsg = partial
+    ? `İstediğin ${want} ${def.name} yerine elimizden gelen ${sendCount} birliği yola çıkardık komutan!`
+    : `${sendCount} ${def.name} takviyesi yola çıktı, yanındayız komutan!`;
+  if (!requester.isAI) say(world, ai, requester, chatMsg);
+  return {
+    accepted: true, sent: sendCount, unit: u, raidId,
+    message: partial
+      ? `${ai.name} talebine karşılık ${sendCount}/${want} ${def.name} gönderdi.`
+      : `${ai.name} talebine karşılık ${sendCount} ${def.name} gönderdi.`,
+  };
+}
+
+/**
+ * Aktif AI müttefik; savaşta, saldırı altında veya ordusu zayıfladığında çevrimiçi insan müttefikinden asker talep eder.
+ */
+export function maybeRequestAllyTroops(world, n, _st, { force = false } = {}) {
+  if (!isActiveAI(world, n) || typeof DIP.createTroopRequest !== 'function') return null;
+  const b = brainOf(n);
+  if (!force && world.time < (b.reqAt || 0)) return null;
+  const warsNow = withStatus(world, n.id, 'war');
+  const underAttack = world.time - (world.raidedAt?.get(n.id) ?? -1e9) < 120;
+  let totalUnits = 0;
+  for (const t in n.units) if (n.units[t] > 0) totalUnits += n.units[t];
+  const lowTroops = totalUnits < (hqLevel(n) >= 3 ? 10 : 6);
+  if (!force && !underAttack && !warsNow.length && !lowTroops) return null;
+
+  const allies = withStatus(world, n.id, 'ally')
+    .map((id) => world.nations.get(id))
+    .filter((o) => o && !o.isAI && !o.owner && !o.eliminated && isOnline(world, o));
+  if (!allies.length) return null;
+
+  const eligible = allies.filter((h) => {
+    const reqs = typeof DIP.troopRequestsFor === 'function' ? DIP.troopRequestsFor(world, h.id) : null;
+    return !reqs?.incoming?.some((r) => r.from === n.id);
+  });
+  if (!eligible.length) return null;
+  const target = pick(eligible);
+
+  // Makul birlik ve adet seç (insanın elinde araç varsa bazen araç, çoğunlukla piyade)
+  let unit = 'rifleman', count = underAttack ? 8 : warsNow.length ? 6 : 4;
+  if (underAttack && (target.units?.tank || 0) >= 2 && Math.random() < 0.3) { unit = 'tank'; count = Math.min(2, target.units.tank); }
+  else if ((warsNow.length || underAttack) && (target.units?.jeep || 0) >= 2 && Math.random() < 0.25) { unit = 'jeep'; count = Math.min(2, target.units.jeep); }
+  else if ((warsNow.length || underAttack) && (target.units?.apc || 0) >= 2 && Math.random() < 0.2) { unit = 'apc'; count = Math.min(2, target.units.apc); }
+
+  const reason = underAttack
+    ? 'Adamız saldırı altında, acil takviye gerekiyor!'
+    : warsNow.length
+      ? 'Savaştayız, cepheye takviye gerekiyor.'
+      : 'Savunmamız zayıfladı, destek birlik talep ediyoruz.';
+
+  const res = DIP.createTroopRequest(world, n, target, unit, count, reason);
+  if (res?.ok) {
+    b.reqAt = world.time + rnd(100, 180);
+    say(world, n, target, `Komutan, ${reason} (${count} ${UNITS[unit].name})`);
+    return res;
+  }
+  return null;
+}
+
+if (typeof DIP.setTroopRequestHandler === 'function') DIP.setTroopRequestHandler(handleTroopRequest);
+
 // ---------- Zamanlama ----------
 const states = new WeakMap();
 export const resetAI = (world) => states.delete(world);
@@ -262,6 +380,7 @@ export function think(world, n, st) {
   diplomacy(world, n, st); if (n.reputation < 50 && Math.random() < 0.02) repChange(world, n, 1);
 }
 export function stepNationAI(world, dt) {
+  (world.aiApi ||= {}).onTroopRequest ||= handleTroopRequest;
   let st = states.get(world); if (!st) states.set(world, st = { cursor: 0, size: -1, elimSize: -1, slowAt: 0, warsAt: 0, ais: [], humans: [], fights: new Map(), aiWars: 0, hqCap: 3 });
   const elimSize = world.eliminatedAIs?.size || 0;
   if (st.size !== world.nations.size || st.elimSize !== elimSize || world.time >= st.slowAt) {

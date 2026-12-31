@@ -65,7 +65,7 @@ export function stepContacts(world) {
   for (const p of all) {
     if ((S.tick + p.session.accountId * 7) % 20) continue; const n = world.nations.get(p.session.nationId); if (!n) continue; const me = world.ents.get(p.session.vehId || p.session.entId), list = [], radars = [n]; for (const o of world.nations.values()) if (o.id !== n.id && o.buildings.some((b) => b.type === 'radar') && ['ally', 'self'].includes(relStatus(world, n.id, o.id))) radars.push(o);
     for (const u of S.units) {
-      if (u.nationId === n.id || u.hp <= 0 || u === me) continue; const big = u.cls !== 'soldier' && u.cls !== 'land'; const d = Math.hypot(u.x - p.x, u.z - p.z);
+      if (relStatus(world, n.id, u.nationId) === 'self' || u.hp <= 0 || u === me) continue; const big = u.cls !== 'soldier' && u.cls !== 'land'; const d = Math.hypot(u.x - p.x, u.z - p.z);
       let see = d < (u.cls === 'soldier' ? 110 : u.cls === 'land' ? 260 : 800); if (!see && big) { const R = me ? ONBOARD[me.type] || 0 : 0; see = d < R * (u.armor === 'air' && u.y < LOW_ALT ? 0.5 : 1) || radars.some((r) => radarSees(world, r, u)); } if (!see) continue;
       list.push({ id: u.id, type: u.type, x: Math.round(u.x), y: Math.round(u.y), z: Math.round(u.z), nationId: u.nationId, rel: relStatus(world, n.id, u.nationId) });
     }
@@ -80,7 +80,7 @@ export function stepPlayerLocks(world) {
   for (const p of S.players.values()) {
     const e = world.ents.get(p.session.vehId || p.session.entId); if (!e) continue; const wid = e.type === 'player' ? (p.weapon === 'manpads' ? 'manpads' : null) : MISSILE_OF[e.type]; if (!wid || (e.ammo && !(e.ammo[wid] > 0))) { p.aimId = 0; continue; }
     const w = WEAPONS[wid]; let dx, dy, dz; if (e.cls === 'plane') { dx = -2 * (e.qx * e.qz + e.qw * e.qy); dy = -2 * (e.qy * e.qz - e.qw * e.qx); dz = -(1 - 2 * (e.qx * e.qx + e.qy * e.qy)); } else { const y = e.ay + (e.cls === 'soldier' ? 0 : Math.atan2(2 * (e.qw * e.qy + e.qx * e.qz), 1 - 2 * (e.qy * e.qy + e.qx * e.qx))), c = Math.cos(e.ap); dx = -Math.sin(y) * c; dy = Math.sin(e.ap); dz = -Math.cos(y) * c; }
-    let b = null, bc = 0.975; for (const u of S.units) { if (u.armor !== 'air' || u.nationId === e.nationId || u.y < 3) continue; const x = u.x - e.x, y = u.y + u.hh - e.y - 1.4, z = u.z - e.z, d = Math.hypot(x, y, z); if (d > w.range) continue; const c = (x * dx + y * dy + z * dz) / d; if (c > bc && canDamage(world, e.nationId, u.nationId, u.x, u.z)) { bc = c; b = u; } }
+    let b = null, bc = 0.975; for (const u of S.units) { if (u.armor !== 'air' || relStatus(world, e.nationId, u.nationId) === 'self' || u.y < 3) continue; const x = u.x - e.x, y = u.y + u.hh - e.y - 1.4, z = u.z - e.z, d = Math.hypot(x, y, z); if (d > w.range) continue; const c = (x * dx + y * dy + z * dz) / d; if (c > bc && canDamage(world, e.nationId, u.nationId, u.x, u.z)) { bc = c; b = u; } }
     if (!b) { p.aimId = 0; continue; } if (p.aimId !== b.id) { p.aimId = b.id; p.aimT = world.time; } notifyLock(world, b, e, world.time - p.aimT > w.lock ? 'locked' : 'locking');
   }
 }

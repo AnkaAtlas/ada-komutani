@@ -1,7 +1,7 @@
 // Birlik AI'ı: asker, kara aracı, gemi, uçak, helikopter. Strateji değil, savaş alanı davranışı.
 import { UNITS, WEAPONS, DAMAGE_MUL, FRONT_RADIUS, BUILDINGS } from '../../shared/config.js';
 import { wrapPi, clamp } from '../../shared/geom.js';
-import { canDamage, isActive, rootOf } from '../world.js';
+import { canDamage, isActive, rootOf, rootId } from '../world.js';
 import { simOf, queryUnits, gridMove, setYPR, yawOf, setFlag, branchMul, rnd, gauss, rot, V, F, removeEnt } from './state.js';
 import { groundY, los, pushOut, boxesAt, segB, natInfo, isFront, FBOX, buildingAt, insideBox } from './collide.js';
 import { fireProj } from './projectiles.js';
@@ -56,7 +56,7 @@ export function initSoldier(e, o) { e.ai = { gx: e.x, gz: e.z, t: null, seenAt: 
 function pickTarget(world, S, e, a) {
   const now = world.time, q = queryUnits(S, e.x, e.z, SEE, QA); CAND[0] = CAND[1] = CAND[2] = null; CS[0] = CS[1] = CS[2] = 1e9; const fx = -Math.sin(e.ay), fz = -Math.cos(e.ay), hot = now - e.hurtAt < 3;
   for (let i = 0; i < q.length; i++) {
-    const u = q[i]; if (u.nationId === e.nationId || u.hp <= 0 || u.protUntil > now || u.role === 'wreck' || (u.role === 'parked' && !a.rpg)) continue; const dx = u.x - e.x, dz = u.z - e.z, d = Math.hypot(dx, dz); if (d > SEE) continue;
+    const u = q[i]; if (u.nationId === e.nationId || rootId(world, u.nationId) === rootId(world, e.nationId) || u.hp <= 0 || u.protUntil > now || u.role === 'wreck' || (u.role === 'parked' && !a.rpg)) continue; const dx = u.x - e.x, dz = u.z - e.z, d = Math.hypot(dx, dz); if (d > SEE) continue;
     if (u.armor === 'heavy' || u.armor === 'ship' || u.armor === 'air') { if (!a.rpg || u.armor === 'air') continue; }
     if (u !== a.t && !(hot && u.id === e.hurtBy) && d > 18 && (fx * dx + fz * dz) / d < -0.25) continue;
     if (!canDamage(world, e.nationId, u.nationId, u.x, u.z)) continue;
@@ -127,7 +127,7 @@ export function stepSoldier(world, e, dt) {
 /** Menzildeki en değerli düşman. airOk/groundOk süzgeci. */
 export function pickUnit(world, S, e, R, want) {
   const q = queryUnits(S, e.x, e.z, R, QA); let b = null, bs = -1e9; const now = world.time;
-  for (let i = 0; i < q.length; i++) { const u = q[i]; if (u.nationId === e.nationId || u.hp <= 0 || u.protUntil > now || u.role === 'wreck') continue; const d = Math.hypot(u.x - e.x, u.y - e.y, u.z - e.z); if (d > R) continue; const v = want(u); if (!v) continue; if (!canDamage(world, e.nationId, u.nationId, u.x, u.z)) continue; const s = v * 100 - d * 0.3 + (u === e.ai.t ? 40 : 0) - (u.role === 'parked' ? 60 : 0); if (s > bs) { bs = s; b = u; } }
+  for (let i = 0; i < q.length; i++) { const u = q[i]; if (u.nationId === e.nationId || rootId(world, u.nationId) === rootId(world, e.nationId) || u.hp <= 0 || u.protUntil > now || u.role === 'wreck') continue; const d = Math.hypot(u.x - e.x, u.y - e.y, u.z - e.z); if (d > R) continue; const v = want(u); if (!v) continue; if (!canDamage(world, e.nationId, u.nationId, u.x, u.z)) continue; const s = v * 100 - d * 0.3 + (u === e.ai.t ? 40 : 0) - (u.role === 'parked' ? 60 : 0); if (s > bs) { bs = s; b = u; } }
   return b;
 }
 const landWant = (e) => (u) => { const w = BEST[e.type][u.armor]; return w ? (u.armor === 'flesh' ? 1.2 : u.armor === 'air' ? 0.7 : 2) : 0; };

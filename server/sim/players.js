@@ -132,7 +132,7 @@ function missileTarget(world, e, m, w, dx, dy, dz, nid) {
   const inCone = (x, y, z, R) => { const a = x - e.x, b = y - e.y, c = z - e.z, d = Math.hypot(a, b, c); return d < R && (a * dx + b * dy + c * dz) / (d || 1) > Math.cos(0.8); };
   if (Number.isSafeInteger(m.tgt) && m.tgt) { const t = world.ents.get(m.tgt); return t && t.kind === 'unit' && t.id !== e.id && (w.kind === 'torpedo' ? t.cls === 'sea' : w.targets.includes(t.armor)) && canDamage(world, nid, t.nationId, t.x, t.z) && inCone(t.x, t.y, t.z, w.range * 1.15) ? { id: t.id } : null; }
   if (w.targets?.includes('building')) {
-    if (Array.isArray(m.tgtB)) { const n = world.nations.get(m.tgtB[0]), b = n?.buildings.find((q) => q.id === m.tgtB[1]); if (b && distToBuilding(n, b, e.x, e.z) < w.range * 1.15) return { b, n }; }
+    if (Array.isArray(m.tgtB)) { const n = world.nations.get(m.tgtB[0]), b = n && !n.eliminated && relStatus(world, nid, n.id) !== 'self' ? n.buildings.find((q) => q.id === m.tgtB[1]) : null; if (b && distToBuilding(n, b, e.x, e.z) < w.range * 1.15) return { b, n }; }
     if (vec3(m.tgtP) && inCone(m.tgtP[0], m.tgtP[1], m.tgtP[2], w.range * 1.2)) return { p: m.tgtP.slice() };
   }
   return null;

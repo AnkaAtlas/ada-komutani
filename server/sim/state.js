@@ -1,6 +1,7 @@
 // Benzetim durumu, varlık yaşam döngüsü, uzamsal ızgara ve yayın yardımcıları.
 import { UNITS, WEAPONS, FLARES, researchMul } from '../../shared/config.js';
 import { F, WEAPON_INDEX } from '../../shared/protocol.js';
+import { rootOf } from '../world.js';
 
 export const HIST = 8; // konum geçmişi (tik)
 const CELLSZ = 128;
@@ -57,7 +58,7 @@ export const queryUnits = (S, x, z, r, out) => queryBox(S, x - r, z - r, x + r, 
 const listOf = (S, e) => (e.kind === 'unit' ? S.units : e.kind === 'crate' ? S.crates : S.guided);
 /** type: UNITS anahtarı | player | missile | torpedo | bomb | crate */
 export function addEnt(world, type, nationId, x, y, z, yaw = 0, o = null) {
-  const S = simOf(world), def = UNITS[type === 'player' ? 'rifleman' : type] || null, n = world.nations.get(nationId);
+  const S = simOf(world), def = UNITS[type === 'player' ? 'rifleman' : type] || null, n = rootOf(world, world.nations.get(nationId));
   const maxHp = def ? Math.round(def.hp * researchMul(n?.research?.[def.branch])) : 1;
   const e = {
     id: world.nextEnt++, type, nationId, pid: 0, x, y, z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: 0, vy: 0, vz: 0,
@@ -89,7 +90,7 @@ export function placeEnt(world, e, x, y, z, yaw) {
 }
 export const setFlag = (e, f, on) => { if (on) e.flags |= f; else e.flags &= ~f; };
 export function stock(world, n, type, d) { if (!n) return; n.units[type] = Math.max(0, (n.units[type] || 0) + d); world.dirty.add(n.id); world.out.me(n); }
-export const branchMul = (world, nationId, branch) => researchMul(world.nations.get(nationId)?.research?.[branch]);
+export const branchMul = (world, nationId, branch) => researchMul(rootOf(world, world.nations.get(nationId))?.research?.[branch]);
 
 // ---------- Yayın ----------
 export function seenBy(S, x, z, r) { const l = S.obs, r2 = r * r; for (let i = 0; i < l.length; i++) { const dx = l[i].x - x, dz = l[i].z - z; if (dx * dx + dz * dz < r2) return true; } return false; }

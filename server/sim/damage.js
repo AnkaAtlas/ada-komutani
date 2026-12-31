@@ -1,7 +1,7 @@
 // Hasar, ölüm, ödül, asist, seri; patlama alanı; bina hasarı.
 import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY, INFANTRY_SHARE, MELTDOWN } from '../../shared/config.js';
 import { yawTo } from '../../shared/geom.js';
-import { canDamage, nationAt, relStatus, rootOf } from '../world.js';
+import { canDamage, nationAt, relStatus, rootOf, rootId } from '../world.js';
 import { simOf, removeEnt, stock, queryUnits, emitBoom } from './state.js';
 import { distUnit, distBox, los, natInfo, isFront, buildingAt } from './collide.js';
 import { slotAt } from '../../shared/terrain.js';
@@ -47,7 +47,7 @@ export function destroy(world, e, src, why = '') {
   if (e.removed) return; const S = simOf(world), now = world.time; e.hp = 0;
   let w = src?.wid || why || 'crash';
   if (!src && e.log) { let b = null; for (const l of e.log) if (now - l.t < 12 && (!b || l.t > b.t)) b = l; if (b && canDamage(world, b.nationId, e.nationId, e.x, e.z)) src = b; }
-  const soldier = e.cls === 'soldier', vic = world.nations.get(e.nationId), kn = src ? world.nations.get(src.nationId) : null, ke = src ? world.ents.get(src.owner) : null;
+  const soldier = e.cls === 'soldier', vic = world.nations.get(e.nationId), knRaw = src ? world.nations.get(src.nationId) : null, kn = rootOf(world, knRaw), ke = src ? world.ents.get(src.owner) : null;
   const byName = src ? (src.pid ? nameOf(world, src) : src.name || (ke ? nameOf(world, ke) : kn?.name || '')) : '', victim = nameOf(world, e), victimPid = e.pid;
   // Ödül
   const value = (e.type === 'player' ? PLAYER_REWARD : UNITS[e.type]?.reward || 0) + (victimPid && !soldier ? PLAYER_REWARD : 0);
@@ -116,7 +116,7 @@ export function explode(world, x, y, z, src, skipE, skipB, k) {
   const S = simOf(world), w = WEAPONS[src.wid], R = w.splash || 0; if (R <= 0) return; const mul = DAMAGE_MUL[w.kind], q = queryUnits(S, x, z, R + 55, S.q3), n0 = q.length;
   if (R >= 3) emitBoom(world, x, y, z, R, k);
   for (let i = 0; i < n0; i++) {
-    const e = q[i]; if (e === skipE || e.hp <= 0 || e.removed || e.nationId === src.nationId) continue; const dx = e.x - x, dy = e.y - y, dz = e.z - z, m = R + e.rad * 2; if (dx * dx + dy * dy + dz * dz > m * m) continue;
+    const e = q[i]; if (e === skipE || e.hp <= 0 || e.removed || rootId(world, e.nationId) === rootId(world, src.nationId)) continue; const dx = e.x - x, dy = e.y - y, dz = e.z - z, m = R + e.rad * 2; if (dx * dx + dy * dy + dz * dz > m * m) continue;
     const d = distUnit(e, x, y, z); if (d >= R) continue; let f = d < R * 0.2 ? 1 : 1 - (d - R * 0.2) / (R * 0.8);
     if (e.cls === 'soldier' && f < 0.9 && !los(world, x, y + 0.6, z, e.x, e.y + 1.1, e.z)) f *= 0.3;
     hurt(world, e, w.dmg * src.mul * mul[e.armor] * f, src);

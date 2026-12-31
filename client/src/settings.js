@@ -58,18 +58,57 @@ export const KEY_DEFS = {
   tablet: ['Tablet', 'Tab'], map: ['Harita', 'KeyM'], build: ['İnşaat', 'KeyB'], chat: ['Sohbet', 'Enter'], brake: ['Fren', 'KeyZ'],
 };
 
+/** Sekme sırasını geçerli, tekrarsız ve eksiksiz hale getirir; yeni eklenen sekmeleri sona ekler. */
+export function normalizeTabOrder(order, defaultIds) {
+  const defs = Array.isArray(defaultIds) ? defaultIds : [];
+  const known = new Set(defs), seen = new Set(), out = [];
+  if (Array.isArray(order)) {
+    for (const id of order) if (typeof id === 'string' && known.has(id) && !seen.has(id)) { seen.add(id); out.push(id); }
+  }
+  for (const id of defs) if (!seen.has(id)) { seen.add(id); out.push(id); }
+  return out;
+}
+/** Bir sekmeyi başka bir sekmenin konumuna taşır. */
+export function moveTabOrder(order, defaultIds, fromId, toId) {
+  const list = normalizeTabOrder(order, defaultIds);
+  const fi = list.indexOf(fromId), ti = list.indexOf(toId);
+  if (fi < 0 || ti < 0 || fi === ti) return list;
+  list.splice(fi, 1); list.splice(ti, 0, fromId);
+  return list;
+}
+/** Bir sekmeyi verilen adım (+1 / -1) kadar kaydırır. */
+export function stepTabOrder(order, defaultIds, id, delta) {
+  const list = normalizeTabOrder(order, defaultIds);
+  const i = list.indexOf(id), j = i + delta;
+  if (i < 0 || j < 0 || j >= list.length) return list;
+  [list[i], list[j]] = [list[j], list[i]];
+  return list;
+}
+
 export function createSettings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* bozuk kayıt: varsayılana dön */ }
   const v = {}; for (const g of SCHEMA) for (const i of g.items) v[i.id] = i.id in saved ? saved[i.id] : i.def;
+  v.tabOrder = Array.isArray(saved.tabOrder) ? saved.tabOrder.filter((x) => typeof x === 'string') : [];
   const keys = {}; for (const k in KEY_DEFS) keys[k] = saved.keys?.[k] || KEY_DEFS[k][1];
-  const subs = new Set(); let auto = saved.auto || null; const store = () => localStorage.setItem(KEY, JSON.stringify({ ...v, keys, auto }));
+  const subs = new Set(); let auto = saved.auto || null;
+  const store = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...v, keys, auto })); } catch { /* depolama kapalı */ } };
   return {
     v, keys, /** kalite hiç seçilmemiş mi: ilk açılış */ fresh: !('quality' in saved),
     /** Algılanan düzey: ilk açılışta ve sıfırlamada kullanılır */
     setAuto(tier) { auto = tier; v.quality = tier; Object.assign(v, PRESETS[tier]); store(); },
-    set(id, val) { v[id] = val; if (id === 'quality') Object.assign(v, PRESETS[val]); store(); for (const f of subs) f(id, val); },
+    set(id, val) {
+      v[id] = id === 'tabOrder' ? (Array.isArray(val) ? val.filter((x) => typeof x === 'string') : []) : val;
+      if (id === 'quality') Object.assign(v, PRESETS[val]);
+      store(); for (const f of subs) f(id, v[id]);
+    },
     setKey(action, code) { for (const k in keys) if (keys[k] === code && k !== action) keys[k] = keys[action]; keys[action] = code; store(); for (const f of subs) f('keys', keys); },
-    reset() { for (const g of SCHEMA) for (const i of g.items) v[i.id] = i.def; if (auto) { v.quality = auto; Object.assign(v, PRESETS[auto]); } for (const k in KEY_DEFS) keys[k] = KEY_DEFS[k][1]; store(); for (const f of subs) f('*'); },
+    reset() {
+      for (const g of SCHEMA) for (const i of g.items) v[i.id] = i.def;
+      v.tabOrder = [];
+      if (auto) { v.quality = auto; Object.assign(v, PRESETS[auto]); }
+      for (const k in KEY_DEFS) keys[k] = KEY_DEFS[k][1];
+      store(); for (const f of subs) f('*');
+    },
     onChange(f) { subs.add(f); return () => subs.delete(f); },
   };
 }

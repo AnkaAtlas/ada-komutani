@@ -32,6 +32,8 @@ export function createWorld() {
     /** @type {Map<number,Session>} */ sessions: new Map(),
     /** "a:b" (a<b) -> {status:'peace'|'enemy'|'ally'|'war', since, warAt, by, offer:{type:'ally'|'peace', from, at}|null} */
     relations: new Map(),
+    /** Bekleyen müttefik asker talepleri: id -> {id, from, fromName, fromAI, to, toName, unit, count, reason, createdAt, expiresAt} */
+    troopRequests: new Map(), nextTroopReq: 1,
     /** Kalıcı olarak elenmiş yapay zekâ devletleri: id -> {id, name, mainIslandId, slot, eliminatedAt, eliminatedBy} */
     eliminatedAIs: new Map(),
     market: { prices: {}, history: {} },
@@ -97,6 +99,15 @@ export function eliminateAI(world, n, by = null, { conquered = false } = {}) {
     world.relations.delete(k);
     world.dirtyRel = true;
     world.out.all({ t: 'rel', k, r: { ...r, status: 'peace', warAt: 0, by: 0, offer: null } });
+  }
+  // Bekleyen asker taleplerini temizle
+  if (world.troopRequests instanceof Map) {
+    for (const [reqId, req] of [...world.troopRequests]) {
+      if (req.from !== n.id && req.to !== n.id) continue;
+      world.troopRequests.delete(reqId);
+      const other = world.nations.get(req.from === n.id ? req.to : req.from);
+      if (other && !other.eliminated) world.out.me(other);
+    }
   }
   // Elenen AI'nin elindeki ikincil adaları etkisizleştir (asla dirilemez)
   for (const c of world.nations.values()) {

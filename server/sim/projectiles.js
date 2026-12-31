@@ -1,5 +1,6 @@
 // Güdümsüz mermiler (bullet, shell, rocket): havuzlu, süpürülmüş isabet.
 import { WEAPONS, DAMAGE_MUL, HEADSHOT_MUL } from '../../shared/config.js';
+import { relStatus } from '../world.js';
 import { simOf, queryBox, HIST, emitHit, emitShot, F } from './state.js';
 import { sweepStatic, segUnit, H } from './collide.js';
 import { hurt, explode, damageBuilding } from './damage.js';
@@ -27,7 +28,7 @@ function stepOne(world, S, p, dt) {
   let best = sweepStatic(world, ox, oy, oz, ex, ey, ez, p.skipB), kind = H.kind, hb = H.b, hn = H.n, hit = null, prox = false;
   const q = queryBox(S, Math.min(ox, ex) - 60, Math.min(oz, ez) - 60, Math.max(ox, ex) + 60, Math.max(oz, ez) + 60, S.q2), dx = ex - ox, dy = ey - oy, dz = ez - oz, len = Math.hypot(dx, dy, dz), k0 = (S.hi - p.lag + HIST * 2) % HIST * 3, k1 = (S.hi - p.lag - 1 + HIST * 2) % HIST * 3;
   for (let i = 0; i < q.length; i++) {
-    const e = q[i]; if (e.id === p.owner || e.hp <= 0 || e.nationId === p.nationId) continue;
+    const e = q[i]; if (e.id === p.owner || e.hp <= 0 || relStatus(world, e.nationId, p.nationId) === 'self') continue;
     // Hedefin (geçmişteki) konumu; mermi hedefin çerçevesinde süpürülür, hızlı hedef de kaçmaz
     const h = e.hist, px = h[k0], py = h[k0 + 1], pz = h[k0 + 2], ax = ox + px - h[k1], ay = oy + py - h[k1 + 1], az = oz + pz - h[k1 + 2];
     const rx = ex - ax, ry = ey - ay, rz = ez - az, cx = px - ax, cy = py + e.hh - ay, cz = pz - az, L2 = rx * rx + ry * ry + rz * rz;

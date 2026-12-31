@@ -51,10 +51,14 @@ function deliver(world, S, r, from, to) {
 }
 export function startRaid(world, n, args) {
   if (deadNation(world, n)) return err('Bu devlet yok edildi');
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || to.eliminated || rootOf(world, to)?.eliminated) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'war') return err('Baskın için savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || to.eliminated || rootOf(world, to)?.eliminated) return err('Geçersiz hedef');
+  if (rootId(world, to.id) === rootId(world, n.id)) return err('Kendi adana baskın gönderemezsin');
+  if (relStatus(world, n.id, to.id) !== 'war') return err('Baskın için savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
   if (tooMany(S, n)) return err('Çok fazla filo yolda');
   const r = launch(world, S, n, to, args.units, 'raid', Math.max(35, relation(world, n.id, to.id).warAt - world.time + 3)); /* hazırlık sürerken yola çıkabilir, savaş başlayınca varır */ if (r.err) return err(r.err); const { travel } = r;
-  world.out.news(`${n.name}, ${to.name} üzerine baskın başlattı!`, 'war', [n.id, to.id]); banner(world, to.id, 'Baskın geliyor!', `${n.name} kuvvetleri adana yöneldi. Tahmini varış: ${Math.round(travel)} sn`); return ok({ id: r.id, eta: r.t1 });
+  const toRoot = rootOf(world, to), label = to.owner ? `${to.name} (${toRoot.name})` : to.name;
+  world.out.news(`${n.name}, ${label} üzerine baskın başlattı!`, 'war', to.owner ? [n.id, to.id, toRoot.id] : [n.id, to.id]);
+  banner(world, to.id, 'Baskın geliyor!', `${n.name} kuvvetleri ${to.owner ? `${to.name} adana` : 'adana'} yöneldi. Tahmini varış: ${Math.round(travel)} sn`); return ok({ id: r.id, eta: r.t1 });
 }
 /** Gemiyle yolculuk: savaş gerekmez, stoktan bir çıkarma gemisi kullanır, varınca gemi döner */
 export function startTrip(world, n, to) {
@@ -117,8 +121,8 @@ function vanish(world, r) { for (const e of r.ents) removeEnt(world, e); r.ents.
 // ---------- Soyut savaş ----------
 function abstract(world, S, r, from, to, now) {
   if (now < r.tick) return; r.tick = now + 2; let atk = 0; for (const t in r.units) atk += r.units[t] * UNITS[t].cost * researchMul(from.research?.[UNITS[t].branch]); r.x = to.x + Math.cos(r.ang) * 400; r.z = to.z + Math.sin(r.ang) * 400;
-  const pw = Math.max(0.3, to.power?.ratio ?? 1); let def = 0; for (const b of to.buildings) if (DEFENSE[b.type] && isActive(world, b)) def += BUILDINGS[b.type].cost * 1.4 * b.level * pw; for (const t in to.units) if (UNITS[t]) def += to.units[t] * UNITS[t].cost * 0.6 * researchMul(to.research?.[UNITS[t].branch]);
-  const src = { owner: 0, pid: 0, nationId: from.id, wid: 'raid', ref: r }; const edge = atk / (atk + def + 1); const hits = 2; for (let k = 0; k < hits; k++) { const b = chooseBuilding(world, to, r.x, r.z, 0); if (b) damageBuilding(world, to, b, (12 + atk * 0.003) * (0.35 + edge) * (to.isAI ? 1 : 0.45) * rnd(0.6, 1.4) / hits, from.id, src); if (!atWar(world, r.from, r.to)) return; }
+  const toRoot = rootOf(world, to), pw = Math.max(0.3, to.power?.ratio ?? 1); let def = 0; for (const b of to.buildings) if (DEFENSE[b.type] && isActive(world, b)) def += BUILDINGS[b.type].cost * 1.4 * b.level * pw; for (const t in to.units) if (UNITS[t]) def += to.units[t] * UNITS[t].cost * 0.6 * researchMul(toRoot.research?.[UNITS[t].branch]);
+  const src = { owner: 0, pid: 0, nationId: from.id, wid: 'raid', ref: r }; const edge = atk / (atk + def + 1); const hits = 2; for (let k = 0; k < hits; k++) { const b = chooseBuilding(world, to, r.x, r.z, 0); if (b) damageBuilding(world, to, b, (12 + atk * 0.003) * (0.35 + edge) * (toRoot.isAI ? 1 : 0.45) * rnd(0.6, 1.4) / hits, from.id, src); if (!atWar(world, r.from, r.to)) return; }
   lose(r.units, def * 0.012 * rnd(0.5, 1.5) + 8, null); const u0 = { ...to.units }; lose(u0, atk * 0.0035 * rnd(0.5, 1.5), null); for (const t in u0) if (u0[t] !== to.units[t]) stock(world, to, t, u0[t] - to.units[t]);
 }
 /** Değerce kayıp: birlik kaybı olasılıkla yuvarlanır */

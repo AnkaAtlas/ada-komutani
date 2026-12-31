@@ -7,7 +7,7 @@ import {
 import { starterCells, slotPos, MAX_SLOTS, countLand, canPlace, canMove, fillOrder, hqOf, hqLevel } from '../shared/terrain.js';
 import { isActive, isOnline, activeBuilding, buildingMaxHp, relStatus, relKey, rootOf, islandsOf, isActiveAI, eliminateAI } from './world.js';
 import { stockBuy, stockSell, bondBuy, payBonds, stepMarket } from './market.js';
-import { diploAct, stepDiplomacy, DIPLO_OPS, banner, withStatus, makePeace } from './diplomacy.js';
+import { diploAct, stepDiplomacy, DIPLO_OPS, banner, withStatus, makePeace, createTroopRequest, respondTroopRequest } from './diplomacy.js';
 import { progress, stepEarnings, trade, skipMission } from './missions.js';
 import { govSet, govMoney, govFire, stepGovernor } from './governor.js';
 import { developAI, aiNationName, AI_INCOME_MUL, aiMoneyCap } from './ai/nationAI.js';
@@ -182,6 +182,13 @@ const ACTS = {
     }
     n.intel[o.id] = world.time + SPY_DURATION; changed(world, n); return ok(intelOf(world, n, o));
   },
+  requestTroops(world, n, { to, unit = 'rifleman', count = 1, reason = '' }) {
+    const o = Number.isSafeInteger(to) ? world.nations.get(to) : null;
+    return createTroopRequest(world, n, o, unit, count, reason);
+  },
+  respondTroopRequest(world, n, { id, accept }) {
+    return respondTroopRequest(world, n, { id, accept });
+  },
   setProfile(world, n, { name, color, emblem }) {
     let nm = n.name; if (name !== undefined) { nm = cleanNationName(name); if (!nm) return err('Devlet adı 3-24 karakter olmalı; harf, rakam ve boşluk kullan'); if (nationNameTaken(world, nm, n.id)) return err('Bu devlet adı kullanılıyor'); }
     if (color !== undefined && !NATION_COLORS.includes(color)) return err('Geçersiz renk'); if (emblem !== undefined && !(Number.isInteger(emblem) && emblem >= 0 && emblem < 12)) return err('Geçersiz amblem');
@@ -203,7 +210,10 @@ function cleanSimArgs(world, n, a, g, session) {
   if (a === 'sail') return Number.isSafeInteger(g.to) && world.nations.has(g.to) && g.to !== n.id ? { args: { to: g.to } } : { err: 'Böyle bir ada yok' };
   if (a === 'watch') return { args: Number.isSafeInteger(g.raid) && g.raid > 0 ? { raid: g.raid, ride: g.ride === true } : g.front === true ? { front: true } : {} };
   if (a !== 'raid' && a !== 'aid') return { args: {} };
-  if (!Number.isSafeInteger(g.to) || !world.nations.has(g.to) || g.to === n.id) return { err: 'Böyle bir devlet yok' };
+  const toN = Number.isSafeInteger(g.to) ? world.nations.get(g.to) : null;
+  if (!toN || g.to === n.id) return { err: 'Böyle bir devlet yok' };
+  if (toN.eliminated) return { err: 'Bu ada yok edilmiş' };
+  if (a === 'raid' && rootOf(world, toN)?.id === n.id) return { err: 'Kendi adana saldıramazsın' };
   if (!g.units || typeof g.units !== 'object' || Array.isArray(g.units)) return { err: 'Birlik seçilmedi' };
   const units = {}; for (const t of Object.keys(g.units).slice(0, 20)) {
     const c = g.units[t]; if (c === 0) continue; if (!own(UNITS, t) || !UNITS[t].from) return { err: 'Bilinmeyen birlik' };
@@ -279,7 +289,7 @@ export function conquer(world, by, n, hq) {
   Object.assign(c, { owner: by.id, isAI: false, eliminated: false, personality: null, accountId: null, brain: undefined, gov: undefined, money: 0, score: 0, units: {}, stocks: {}, bonds: [], intel: {}, research: { land: 0, sea: 0, air: 0 }, weapons: ['rifle'], stats: { kills: 0, deaths: 0, wins: 0, losses: 0 }, color: by.color, emblem: by.emblem });
   c.shieldUntil = world.time + DEFEAT_SHIELD; hq.hp = Math.round(hq.maxHp / 2); hq.doneAt = 0; economy(world, c); by.stats.wins++; if (loot) addMoney(world, by, loot); addScore(world, by, 400 + 200 * lv);
   for (const o of human ? [n, c] : [c]) { world.dirty.add(o.id); world.out.nation(o); world.out.nationNow?.(o); } world.dirty.add(by.id); world.out.me(by); if (was !== c) world.out.me(was);
-  world.out.news(`${by.name}, ${name} adasını ele geçirdi${loot ? ` ve ${loot} $ ganimet aldı` : ''}!`, 'defeat', [by.id, was.id]);
+  world.out.news(was !== c && !human ? `${by.name}, ${was.name} yönetimindeki ${name} adasını ele geçirdi${loot ? ` ve ${loot} $ ganimet aldı` : ''}!` : `${by.name}, ${name} adasını ele geçirdi${loot ? ` ve ${loot} $ ganimet aldı` : ''}!`, 'defeat', [by.id, was.id]);
   banner(world, by, 'Ada senin!', `${name} artık sana ait${loot ? `, ganimet ${loot} $` : ''}. Tablet > Üs ekranından yönet.`, 'good');
   if (human) { banner(world, n, 'Adan düştü', `${by.name} adanı ele geçirdi. Yeni bir adadasın; paran ve birliklerin seninle, ${DEFEAT_SHIELD / 60} dakika koruma altındasın.`, 'defeat'); world.simApi?.relocate?.(world, n); }
   else if (was !== c) banner(world, was, 'Bir adan düştü', `${by.name}, ${name} adasını senden aldı.`, 'defeat');
