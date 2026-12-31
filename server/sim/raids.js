@@ -16,7 +16,7 @@ const tooMany = () => false;
 const attackTime = (r) => ATTACK_TIME * Math.max(1, r.sent / 80);
 const OK_TYPES = new Set(UNIT_TYPES.filter((t) => t !== 'cargo')), SLOTS = { rifleman: 1, jeep: 3, apc: 5, tank: 6 }, HOLD = 14;
 const WATCH = 2000;
-const deadNation = (world, n) => !n || !!n.eliminated || (n.isAI && !isActiveAI(world, n));
+const deadNation = (world, n) => !n || (!!n.eliminated && !n.owner) || (n.isAI && !isActiveAI(world, n));
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
 const total = (r) => { let n = 0; for (const t in r.units) n += r.units[t]; return n; };
 const owner = (world, id) => { const n = rootOf(world, world.nations.get(id)), p = n && !n.isAI ? simOf(world).players.get(n.accountId) : null; return p || null; };
@@ -32,7 +32,7 @@ function launch(world, S, n, to, want, kind, least = 35) {
 /** Asker gönderme: kendi başka adana konuşlanır, müttefik ya da barıştaki devletin ordusuna katılır. İlişki yolda bozulursa filo geri döner */
 export function startAid(world, n, args) {
   if (deadNation(world, n)) return err('Bu devlet yok edildi');
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || to.eliminated || rootOf(world, to)?.eliminated) return err('Geçersiz hedef'); const st = relStatus(world, n.id, to.id); if (st === 'war' || st === 'enemy') return err('Düşmanına asker verilmez: baskın gönder'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || (to.eliminated && !to.owner) || rootOf(world, to)?.eliminated) return err('Geçersiz hedef'); const st = relStatus(world, n.id, to.id); if (st === 'war' || st === 'enemy') return err('Düşmanına asker verilmez: baskın gönder'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
   const r = launch(world, S, n, to, args.units, 'aid'); if (r.err) return err(r.err); r.was = st; if (st !== 'self') banner(world, to.id, 'Yardım yolda', `${n.name} sana ${listOf(r.units)} gönderdi. Tahmini varış: ${Math.round(r.travel)} sn`, 'good'); return ok({ id: r.id, eta: r.t1 });
 }
 const listOf = (u) => Object.entries(u).filter(([, c]) => c > 0).map(([t, c]) => `${c} ${UNITS[t].name}`).join(', ');
@@ -51,7 +51,7 @@ function deliver(world, S, r, from, to) {
 }
 export function startRaid(world, n, args) {
   if (deadNation(world, n)) return err('Bu devlet yok edildi');
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || to.eliminated || rootOf(world, to)?.eliminated) return err('Geçersiz hedef');
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || (to.eliminated && !to.owner) || rootOf(world, to)?.eliminated) return err('Geçersiz hedef');
   if (rootId(world, to.id) === rootId(world, n.id)) return err('Kendi adana baskın gönderemezsin');
   if (relStatus(world, n.id, to.id) !== 'war') return err('Baskın için savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
   if (tooMany(S, n)) return err('Çok fazla filo yolda');
@@ -62,7 +62,7 @@ export function startRaid(world, n, args) {
 }
 /** Gemiyle yolculuk: savaş gerekmez, stoktan bir çıkarma gemisi kullanır, varınca gemi döner */
 export function startTrip(world, n, to) {
-  if (deadNation(world, n) || !to || to.eliminated) return err('Geçersiz hedef');
+  if (deadNation(world, n) || !to || (to.eliminated && !to.owner) || rootOf(world, to)?.eliminated) return err('Geçersiz hedef');
   const S = simOf(world); if (!((n.units.landing || 0) >= 1)) return err('Stokta Çıkarma Gemisi yok');
   stock(world, n, 'landing', -1); const travel = Math.max(20, Math.min(170, Math.hypot(to.x - n.x, to.z - n.z) / 45)), r = { id: S.raidId++, kind: 'trip', from: n.id, to: to.id, units: { landing: 1 }, state: 'out', t0: world.time, t1: world.time + travel, travel, x: n.x, z: n.z, ents: [], real: false, until: 0, razed: 0, dirty: true, tick: 0, sent: 1 }; S.raids.push(r); return ok({ id: r.id, eta: r.t1 });
 }

@@ -42,7 +42,7 @@ export const nationNameTaken = (world, name, exceptId = 0) => { const k = foldNa
 
 /** Enerji ve gelir özetini yeniler; değişti mi döndürür. */
 export function economy(world, n) {
-  if (n.eliminated) { n.income = 0; n.power = { prod: 0, use: 0, ratio: 1 }; return false; }
+  if (n.eliminated && !n.owner) { n.income = 0; n.power = { prod: 0, use: 0, ratio: 1 }; return false; }
   let prod = 0, use = 0, base = 0, dep = 0;
   for (const b of n.buildings) {
     if (!isActive(world, b)) continue; const d = BUILDINGS[b.type], m = buildingLevelMul(b.level);
@@ -212,7 +212,7 @@ function cleanSimArgs(world, n, a, g, session) {
   if (a !== 'raid' && a !== 'aid') return { args: {} };
   const toN = Number.isSafeInteger(g.to) ? world.nations.get(g.to) : null;
   if (!toN || g.to === n.id) return { err: 'Böyle bir devlet yok' };
-  if (toN.eliminated) return { err: 'Bu ada yok edilmiş' };
+  if ((toN.eliminated && !toN.owner) || rootOf(world, toN)?.eliminated) return { err: 'Bu ada yok edilmiş' };
   if (a === 'raid' && rootOf(world, toN)?.id === n.id) return { err: 'Kendi adana saldıramazsın' };
   if (!g.units || typeof g.units !== 'object' || Array.isArray(g.units)) return { err: 'Birlik seçilmedi' };
   const units = {}; for (const t of Object.keys(g.units).slice(0, 20)) {
@@ -249,8 +249,9 @@ export function buildingDestroyed(world, n, b, attackerId) {
     const i = n.buildings.indexOf(b); if (i < 0) return; n.buildings.splice(i, 1); addScore(world, by, 20 + BUILDINGS[b.type].cost / 50); changed(world, n);
     banner(world, n, `${BUILDINGS[b.type].name} yıkıldı`, by ? `${by.name} binanı yok etti.` : 'Binan yok edildi.', 'bad'); return;
   }
-  const top = by && rootOf(world, by); if (top && !top.isAI && !top.eliminated && top !== rootOf(world, n) && conquer(world, top, n, b)) return;
-  if (n.owner && (!top || top.isAI)) return liberate(world, n, b, top);
+  const top = by && rootOf(world, by);
+  if (top && !top.eliminated && (!top.isAI || isActiveAI(world, top)) && top !== rootOf(world, n) && conquer(world, top, n, b)) return;
+  if (n.owner && !top) return liberate(world, n, b, top);
   if (n.isAI && !n.owner) {
     const loot = by && !by.eliminated ? Math.floor(n.money * LOOT_RATIO) : 0;
     if (by && !by.eliminated) { by.stats.wins++; addMoney(world, by, loot); addScore(world, by, 400 + 200 * b.level); }
@@ -270,8 +271,8 @@ export function buildingDestroyed(world, n, b, attackerId) {
 // ---------- Fetih ----------
 /** Ada el değiştirir. Yapay zekâ devleti bütünüyle ortadan kalkar; oyuncu yeni bir adada, parası ve birlikleriyle sürdürür. false: alınamaz, eski kural işler */
 export function conquer(world, by, n, hq) {
-  const was = rootOf(world, n), human = !n.owner && !n.isAI && !n.eliminated; if (human && !CONQUER_PLAYERS) return false;
-  if (COLONY_MAX != null && islandsOf(world, by).length > COLONY_MAX) { banner(world, by, 'Ada sınırına ulaştın', `En çok ${COLONY_MAX} ada alabilirsin; bu kez yalnız ganimet var.`, 'info'); return false; }
+  const was = rootOf(world, n), human = !n.owner && !n.isAI && !n.eliminated; if (human && (!CONQUER_PLAYERS || by.isAI)) return false;
+  if (COLONY_MAX != null && !by.isAI && islandsOf(world, by).length > COLONY_MAX) { banner(world, by, 'Ada sınırına ulaştın', `En çok ${COLONY_MAX} ada alabilirsin; bu kez yalnız ganimet var.`, 'info'); return false; }
   const slot = human ? freeSlot(world) : -1; if (human && slot < 0) return false; const name = n.name, loot = n.owner ? Math.floor(n.gov?.purse || 0) : Math.floor(n.money * LOOT_RATIO), lv = hq.level;
   if (n.isAI && !n.owner) {
     eliminateAI(world, n, by, { conquered: true });
@@ -287,7 +288,8 @@ export function conquer(world, by, n, hq) {
     for (const [k, r] of [...world.relations]) { const [p, q] = k.split(':').map(Number); if (p !== n.id && q !== n.id) continue; world.relations.delete(k); world.dirtyRel = true; world.out.all({ t: 'rel', k, r: { ...r, status: 'peace', warAt: 0, by: 0, offer: null } }); }
   }
   Object.assign(c, { owner: by.id, isAI: false, eliminated: false, personality: null, accountId: null, brain: undefined, gov: undefined, money: 0, score: 0, units: {}, stocks: {}, bonds: [], intel: {}, research: { land: 0, sea: 0, air: 0 }, weapons: ['rifle'], stats: { kills: 0, deaths: 0, wins: 0, losses: 0 }, color: by.color, emblem: by.emblem });
-  c.shieldUntil = world.time + DEFEAT_SHIELD; hq.hp = Math.round(hq.maxHp / 2); hq.doneAt = 0; economy(world, c); by.stats.wins++; if (loot) addMoney(world, by, loot); addScore(world, by, 400 + 200 * lv);
+  delete c.eliminatedAt; delete c.eliminatedBy;
+  c.shieldUntil = by.isAI ? 0 : world.time + DEFEAT_SHIELD; hq.hp = Math.round(hq.maxHp / 2); hq.doneAt = 0; economy(world, c); by.stats.wins++; if (loot) addMoney(world, by, loot); addScore(world, by, 400 + 200 * lv);
   for (const o of human ? [n, c] : [c]) { world.dirty.add(o.id); world.out.nation(o); world.out.nationNow?.(o); } world.dirty.add(by.id); world.out.me(by); if (was !== c) world.out.me(was);
   world.out.news(was !== c && !human ? `${by.name}, ${was.name} yönetimindeki ${name} adasını ele geçirdi${loot ? ` ve ${loot} $ ganimet aldı` : ''}!` : `${by.name}, ${name} adasını ele geçirdi${loot ? ` ve ${loot} $ ganimet aldı` : ''}!`, 'defeat', [by.id, was.id]);
   banner(world, by, 'Ada senin!', `${name} artık sana ait${loot ? `, ganimet ${loot} $` : ''}. Tablet > Üs ekranından yönet.`, 'good');
@@ -322,7 +324,7 @@ export function stepRules(world, dt) {
   world.startedAt ||= world.time; stepMarket(world, dt); world.rulesAcc = (world.rulesAcc || 0) + dt; if (world.rulesAcc < STEP) return;
   const el = world.rulesAcc; world.rulesAcc = 0; stepWeather(world); stepDiplomacy(world);
   for (const n of world.nations.values()) {
-    if (n.eliminated) continue;
+    if (n.eliminated && !n.owner) continue;
     if (n.fillQueue.length && n.fillQueue[0].at <= world.time) {
       let k = 0; while (n.fillQueue.length && n.fillQueue[0].at <= world.time) { n.cells[n.fillQueue.shift().idx] = 1; k++; }
       addScore(world, n, k * 3); progress(world, n, 'fill', k); world.out.nation(n); if (!n.fillQueue.length) banner(world, n, 'Doldurma tamamlandı', 'Yeni arazin inşaata hazır.', 'info');

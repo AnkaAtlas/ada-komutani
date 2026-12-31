@@ -50,14 +50,16 @@ test('oyuncu adasını kaybedince parası ve birlikleriyle yeni adaya geçer; ka
 });
 test('el değiştirme, yeniden dirilmeme ve sınırsız ada fethi', () => {
   const w = world(), [a] = human(w, 1, 'Bir'), [b] = human(w, 2, 'İki'); rules.ensureAICount(w); const n = [...w.nations.values()].find((x) => x.isAI); fell(w, a, n); fell(w, b, n); assert.equal(n.owner, b.id); assert.equal(islandsOf(w, a).length, 1);
-  // Başka AI bu koloniyi yıksa bile elenmiş AI asla geri dirilmez
-  const ai = [...w.nations.values()].find((x) => x.isAI); fell(w, ai, n); assert.equal(n.owner, 0); assert.equal(n.isAI, false, 'elenen AI asla dirilmez'); assert.equal(n.eliminated, true);
+  // Başka AI bu koloniyi aldığında ada o AI'nin etkin kolonisi olur; elenmiş eski AI asla dirilmez
+  const ai = [...w.nations.values()].find((x) => x.isAI); fell(w, ai, n); assert.equal(n.owner, ai.id); assert.equal(n.isAI, false, 'elenen AI asla dirilmez'); assert.ok(!n.eliminated, 'AI tarafından alınan ada yok edilmiş sayılmaz'); assert.equal(isEliminatedAI(w, n.id), true);
+  // İnsan oyuncu AI'nin aldığı bu adaya savaş açıp onu geri alabilir
+  fell(w, a, n); assert.equal(n.owner, a.id);
   // Sınırsız ada fethi: COLONY_MAX kaldırıldığı için kalan bütün AI adaları alınabilir
   assert.equal(COLONY_MAX, null);
   const rest = [...w.nations.values()].filter((x) => x.isAI);
   assert.ok(rest.length >= 9, `beklenen en az 9 AI, bulunan ${rest.length}`);
   for (const x of rest) fell(w, a, x);
-  assert.equal(islandsOf(w, a).length, 1 + rest.length, 'sınır olmadan tüm adalar fethedilebilir');
+  assert.equal(islandsOf(w, a).length, 2 + rest.length, 'sınır olmadan tüm adalar fethedilebilir');
   assert.equal([...w.nations.values()].filter((x) => x.isAI).length, 0, 'tüm AI devletleri kalıcı elendi');
   step(w, 5); void canPlace;
 });

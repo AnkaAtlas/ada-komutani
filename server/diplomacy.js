@@ -137,8 +137,11 @@ function peace(world, n, to) {
 
 const OPS = { ally, accept, reject, breakAlly, enemy, unenemy, war, peace };
 export function diploAct(world, nation, a, otherId) {
-  const o = Number.isSafeInteger(otherId) ? rootOf(world, world.nations.get(otherId)) : null; // fethedilmiş ada için muhatap sahibidir
-  if (!o) return err('Böyle bir devlet yok'); if (nation.eliminated || o.eliminated) return err('Bu devlet yok edildi'); if (o.id === nation.id) return err('Bunu kendi devletine yapamazsın');
+  const raw = Number.isSafeInteger(otherId) ? world.nations.get(otherId) : null;
+  const o = raw ? rootOf(world, raw) : null; // fethedilmiş ada için muhatap sahibidir
+  if (!o) return err('Böyle bir devlet yok');
+  if ((nation.eliminated && !nation.owner) || (o.eliminated && !o.owner) || (raw.eliminated && !raw.owner)) return err('Bu devlet yok edildi');
+  if (o.id === nation.id) return err('Bunu kendi devletine yapamazsın');
   return OPS[a](world, nation, o);
 }
 export const DIPLO_OPS = new Set(Object.keys(OPS));

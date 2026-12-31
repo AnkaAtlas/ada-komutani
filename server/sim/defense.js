@@ -16,14 +16,14 @@ export function scanThreats(world) {
   const S = simOf(world), slot = S.tick % 10;
   for (const n of world.nations.values()) {
     if (n.id % 10 !== slot) continue;
-    if (n.eliminated) { S.threats.delete(n.id); S.turrets.delete(n.id); continue; }
+    if (n.eliminated && !n.owner) { S.threats.delete(n.id); S.turrets.delete(n.id); continue; }
     let l = S.threats.get(n.id); if (l) l.length = 0; if (!S.units.length) continue;
     for (const u of S.units) { const dx = u.x - n.x, dz = u.z - n.z; if (dx * dx + dz * dz > SCAN_R * SCAN_R || u.hp <= 0 || u.nationId === n.id || (u.cls === 'soldier' && isFront(u.x, u.z))) continue; if (!hostileTo(world, n, u)) continue; if (!l) S.threats.set(n.id, l = []); l.push(u); }
   }
 }
 export function stepDefense(world, dt) {
   const S = simOf(world); scanThreats(world);
-  for (const [id, l] of S.threats) { if (!l.length) { continue; } const n = world.nations.get(id); if (!n || n.eliminated) { S.threats.delete(id); S.turrets.delete(id); continue; } defend(world, S, n, l, dt); }
+  for (const [id, l] of S.threats) { if (!l.length) { continue; } const n = world.nations.get(id); if (!n || (n.eliminated && !n.owner)) { S.threats.delete(id); S.turrets.delete(id); continue; } defend(world, S, n, l, dt); }
 }
 function defend(world, S, n, threats, dt) {
   const now = world.time, pw = powerOf(n); let radar = -1; let T = S.turrets.get(n.id); if (!T || T.size > n.buildings.length + 30) S.turrets.set(n.id, T = new Map());

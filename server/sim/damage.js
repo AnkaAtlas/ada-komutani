@@ -91,7 +91,7 @@ export function reward(world, p, amount, why, at) {
 
 /** Binaya hasar (çarpanlar uygulanmış). İzin: etkin savaş + kalkansız. */
 export function damageBuilding(world, n, b, dmg, fromNationId, src = null) {
-  if (!b || !n || n.eliminated || !(dmg > 0) || b.hp <= 0 || !n.buildings.includes(b)) return 0;
+  if (!b || !n || (n.eliminated && !n.owner) || !(dmg > 0) || b.hp <= 0 || !n.buildings.includes(b)) return 0;
   if (fromNationId && !src?.pid && rootOf(world, world.nations.get(fromNationId))?.eliminated) return 0;
   const p = buildingAt(n, b); if (!canDamage(world, fromNationId, n.id, p.x, p.z, true)) return 0;
   const d = Math.min(dmg, b.hp); b.hp -= dmg; world.dirty.add(n.id); (world.raidedAt ||= new Map()).set(n.id, world.time);

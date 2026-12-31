@@ -247,7 +247,7 @@ function wars(world, st) {
     if (!isActiveAI(world, n) || foe.eliminated) continue;
     if (isShielded(world, foe) && !islandsOf(world, foe).some((c) => !isShielded(world, c))) continue;
     if (world.time - r.since > 480 && Math.random() < 0.6) { if (foe.isAI) makePeace(world, a, b); else act(world, n, 'peace', { to: foe.id }); continue; }
-    const aims = islandsOf(world, foe).filter((c) => !c.eliminated && !isShielded(world, c)), aim = aims.length ? pick(aims) : foe; // fethedilmiş adalar da hedeftir
+    const aims = islandsOf(world, foe).filter((c) => !(c.eliminated && !c.owner) && !isShielded(world, c)), aim = aims.length ? pick(aims) : foe; // fethedilmiş adalar da hedeftir
     const units = raidForce(n, foe), res = units ? act(world, n, 'raid', { to: aim.id, units }) : { ok: false };
     if (res.ok) { if (!foe.isAI) say(world, n, foe, pick(['Filomuz yola çıktı. Teslim ol, komutan!', 'Bu gece adan bizim olacak.', 'Savunmanı görelim bakalım.'])); } else f.at = world.time + 45;
   }

@@ -350,3 +350,38 @@ test('ele geçirilmiş adalara saldırı kuralları: kendi kolonine saldırı en
   assert.equal(attacker.money, moneyBefore + 1000);
   assert.ok(w.newsLog.some((x) => x.t.includes(attacker.name) && x.t.includes(owner.name)));
 });
+
+test('AI tarafından ele geçirilen ada yok edilmiş sayılmaz: oyuncu savaş açıp saldırabilir ve fethedebilir', () => {
+  const w = makeWorld();
+  const human = addHuman(w, 'Komutan');
+  const ai1 = addAI(w, 'Galip AI');
+  const ai2 = addAI(w, 'Yenilen AI');
+  human.units = { rifleman: 6 };
+
+  // AI-1, AI-2'nin karargâhını yıkar -> AI-2 kalıcı elenir, ada AI-1'in aktif kolonisi olur
+  R.buildingDestroyed(w, ai2, hqOf(ai2), ai1.id);
+  assert.equal(w.eliminatedAIs.has(ai2.id), true, 'yenilen AI kalıcı elenmiş sayılmalı');
+  assert.equal(ai2.owner, ai1.id, 'ada galip AI yönetiminde olmalı');
+  assert.equal(ai2.isAI, false);
+  assert.equal(ai2.eliminated, false, 'ele geçirilen ada yok edilmiş sayılmamalı');
+  assert.equal(ai2.shieldUntil, 0, 'AI kolonisi hemen saldırılabilir olmalı');
+  assert.ok(hqOf(ai2) && hqOf(ai2).hp > 0);
+
+  // Oyuncu doğrudan AI-1'in aldığı adaya savaş ilan edebilir -> savaş AI-1 ile açılır
+  const warRes = R.act(w, human, 'war', { to: ai2.id });
+  assert.equal(warRes.ok, true, warRes.err);
+  assert.equal(relStatus(w, human.id, ai1.id), 'war');
+  assert.equal(relStatus(w, human.id, ai2.id), 'war');
+
+  // Oyuncu AI-1'in aldığı adaya baskın gönderebilir
+  const raidRes = R.act(w, human, 'raid', { to: ai2.id, units: { rifleman: 4 } });
+  assert.equal(raidRes.ok, true, raidRes.err);
+  assert.equal(w.simCalls.at(-1).a, 'raid');
+  assert.equal(w.simCalls.at(-1).args.to, ai2.id);
+
+  // Oyuncu AI-1'in kolonisinin karargâhını yıkınca ada oyuncuya geçer
+  R.buildingDestroyed(w, ai2, hqOf(ai2), human.id);
+  assert.equal(ai2.owner, human.id);
+  assert.equal(ai2.eliminated, false);
+});
+

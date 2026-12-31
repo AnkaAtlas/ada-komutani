@@ -60,7 +60,8 @@ export function openDb(dataDir, dbPath = null) {
     const { id, accountId, slot, name, isAI, score, cells, ...rest } = n;
     if (extra) { rest.units = { ...rest.units }; for (const t in extra) rest.units[t] = (rest.units[t] || 0) + extra[t]; }
     const mainIslandId = n.mainIslandId ?? n.originMainIslandId ?? (isAI && !n.owner ? id : null);
-    const eliminated = n.eliminated ? 1 : 0;
+    const eliminated = n.eliminated && !n.owner ? 1 : 0;
+    if (!eliminated) { delete rest.eliminated; delete rest.eliminatedAt; delete rest.eliminatedBy; }
     q.natPut.run(id, accountId ?? null, slot, name, isAI ? 1 : 0, score, JSON.stringify({ ...rest, cells: packCells(cells) }), mainIslandId, eliminated);
   };
   const saveEliminated = (world, replace = false) => {
@@ -109,10 +110,20 @@ export function openDb(dataDir, dbPath = null) {
         const isAI = !!r.is_ai && !eliminated && !world.eliminatedAIs.has(r.id);
         const mainIslandId = r.main_island_id ?? d.mainIslandId ?? (isAI && !d.owner ? r.id : undefined);
         const n = { ...d, id: r.id, accountId: r.account_id, slot: r.slot, name: r.name, isAI, score: r.score, cells: unpackCells(d.cells), ...(mainIslandId != null && { mainIslandId }), ...(eliminated && { eliminated: true }) };
-        if (eliminated && !world.eliminatedAIs.has(n.id) && (d.wasAI || r.is_ai || mainIslandId != null)) {
+        if (eliminated && !d.owner && !world.eliminatedAIs.has(n.id) && (d.wasAI || r.is_ai || mainIslandId != null)) {
           world.eliminatedAIs.set(n.id, { id: n.id, name: n.name, mainIslandId: mainIslandId ?? n.id, slot: n.slot, eliminatedAt: n.eliminatedAt || 0, eliminatedBy: n.eliminatedBy || 0 });
         }
         world.nations.set(n.id, n); world.slots.set(n.slot, n.id);
+      }
+      // Eski/bozuk kayıtlarda sahibi yaşayan kolonilerde yanlışlıkla kalmış eliminated işaretini onar
+      for (const n of world.nations.values()) {
+        if (n.owner > 0 && n.eliminated) {
+          const owner = world.nations.get(n.owner);
+          if (owner && !owner.eliminated) {
+            delete n.eliminated; delete n.eliminatedAt; delete n.eliminatedBy;
+            world.dirty.add(n.id);
+          }
+        }
       }
       for (const r of q.relAll.all()) world.relations.set(r.k, JSON.parse(r.data));
       const get = (k) => { const r = q.metaGet.get(k); return r ? JSON.parse(r.v) : null; };

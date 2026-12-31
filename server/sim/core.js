@@ -30,7 +30,7 @@ export function simAct(world, nation, a, args, session) {
 }
 /** Ada el değiştiriyor: devletin baskınları döner (elenen AI ise iptal edilir), garnizonu ve birlikleri kalkar, önbellekler silinir */
 export function islandLost(world, id) {
-  const S = simOf(world), n = world.nations.get(id), dropAI = !n || n.isAI || n.eliminated || isEliminatedAI(world, id);
+  const S = simOf(world), n = world.nations.get(id), dropAI = !n || n.isAI || (n.eliminated && !n.owner) || (!n.owner && isEliminatedAI(world, id));
   if (dropAI) cancelRaids(world, id); else returnRaids(world, id);
   const g = S.garrisons.get(id); if (g) { for (const e of g.m) removeEnt(world, e); S.garrisons.delete(id); }
   if (dropAI) {

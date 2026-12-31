@@ -253,7 +253,7 @@ export function stepUnitAI(world, e, dt) {
   if (!e || e.removed) return;
   if (e.nationId && !e.pid) {
     const n = world.nations.get(e.nationId), root = rootOf(world, n);
-    if (!n || n.eliminated || root?.eliminated) { removeEnt(world, e); return; }
+    if (!n || (n.eliminated && !n.owner) || root?.eliminated) { removeEnt(world, e); return; }
   }
   switch (e.cls) { case 'soldier': return stepSoldier(world, e, dt); case 'land': return stepLand(world, e, dt); case 'sea': return stepShip(world, e, dt); case 'plane': return stepPlane(world, e, dt); case 'heli': return stepHeli(world, e, dt); }
 }

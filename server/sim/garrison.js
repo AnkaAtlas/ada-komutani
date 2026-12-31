@@ -14,7 +14,7 @@ export function stepGarrison(world, dt) {
   const S = simOf(world), now = world.time;
   for (const n of world.nations.values()) {
     let g = S.garrisons.get(n.id);
-    if (n.eliminated) { if (g) { for (const e of g.m) removeEnt(world, e); S.garrisons.delete(n.id); } continue; }
+    if (n.eliminated && !n.owner) { if (g) { for (const e of g.m) removeEnt(world, e); S.garrisons.delete(n.id); } continue; }
     if ((n.id + S.tick) % 20 === 0) g = review(world, S, n, g, now); if (!g) continue;
     for (let i = 0; i < g.m.length; i++) { const e = g.m[i]; if (e.removed) { g.m[i--] = g.m[g.m.length - 1]; g.m.pop(); continue; } stepUnitAI(world, e, dt); }
   }

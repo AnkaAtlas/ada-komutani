@@ -88,7 +88,7 @@ test('insan AI ana adasını yıktığında AI kalıcı elenir, yeni adaya taş�
   for (let i = 0; i < 60; i++) assert.notEqual(aiNationName(w).toLowerCase(), aiName.toLowerCase());
 });
 
-test('AI başka bir AI tarafından yok edildiğinde kalıcı elenir; tüm baskın, birlik, gelir ve ikincil adaları durur', () => {
+test('AI başka bir AI tarafından fethedildiğinde kalıcı elenir; tüm baskın, birlik ve ikincil adaları durur, ada fethedenin etkin kolonisi olur', () => {
   const w = mkWorld();
   const [human] = addHuman(w, 1, 'Gözlemci');
   rules.ensureAICount(w);
@@ -96,6 +96,7 @@ test('AI başka bir AI tarafından yok edildiğinde kalıcı elenir; tüm baskı
   const ais = [...w.nations.values()].filter((n) => isActiveAI(w, n));
   const aiVictim = ais[0];
   const aiKiller = ais[1];
+  const aiMeltdown = ais[2];
   aiVictim.money = 50000;
   aiVictim.units = { rifleman: 25, tank: 6, bomber: 4, landing: 2 };
   aiVictim.shieldUntil = 0;
@@ -118,23 +119,22 @@ test('AI başka bir AI tarafından yok edildiğinde kalıcı elenir; tüm baskı
   const nationCountBefore = w.nations.size;
   destroyHQ(w, aiKiller, aiVictim);
 
-  // Kalıcı eleme ve anında durdurma doğrulamaları
-  assert.equal(aiVictim.eliminated, true);
+  // Kalıcı eleme + ada aiKiller'ın etkin kolonisi olur (yok edilmiş ada DEĞİL)
+  assert.equal(aiVictim.owner, aiKiller.id, 'fetheden AI adanın sahibi olmalı');
+  assert.ok(!aiVictim.eliminated, 'AI tarafından fethedilen ada yok edilmiş işaretlenmemeli');
   assert.equal(aiVictim.isAI, false);
-  assert.equal(isEliminatedAI(w, aiVictim.id), true);
+  assert.equal(isEliminatedAI(w, aiVictim.id), true, 'eski AI kalıcı elendi kaydında kalmalı');
   assert.equal(isActiveAI(w, aiVictim), false);
-  assert.equal(isOnline(w, aiVictim), false);
+  assert.equal(isOnline(w, aiVictim), true, 'sahibi aktif AI olduğundan ada çevrimiçi ve saldırılabilir');
   assert.equal(aiVictim.money, 0);
-  assert.equal(aiVictim.income, 0);
   assert.deepEqual(aiVictim.units, {});
-  assert.equal(aiVictim.buildings.length, 0);
+  assert.ok(hqOf(aiVictim)?.hp > 0, 'fethedilen adanın karargâhı ayakta kalır');
   assert.equal(w.nations.size, nationCountBefore, 'elenen AI yeni adaya taşınmamalı');
 
   // Aktif baskınlar ve saha birlikleri anında iptal edilip temizlenmeli
   assert.equal(simOf(w).raids.filter((r) => r.from === aiVictim.id).length, 0, 'aktif AI baskınları iptal edilmeli');
   assert.equal(simOf(w).units.filter((u) => u.nationId === aiVictim.id).length, 0, 'AI birlikleri temizlenmeli');
-  assert.equal(relStatus(w, aiVictim.id, human.id), 'peace', 'tüm ilişkiler temizlenmeli');
-  assert.equal(canDamage(w, aiVictim.id, human.id, human.x, human.z, false), false);
+  assert.equal(relStatus(w, aiVictim.id, human.id), 'peace', 'eski AI ilişkileri temizlenmeli');
 
   // İkincil ada etkisizleştirilmeli ve AI'yi diriltememeli
   assert.equal(secIsland.owner, 0);
@@ -143,23 +143,30 @@ test('AI başka bir AI tarafından yok edildiğinde kalıcı elenir; tüm baskı
   assert.deepEqual(secIsland.units, {});
   assert.equal(secIsland.buildings.length, 0);
 
-  // Elenen AI hiçbir işlem, baskın veya diplomasi başlatamaz
-  assert.equal(rules.act(w, aiVictim, 'buyUnit', { type: 'rifleman', count: 1 }).ok, false);
-  assert.equal(rules.act(w, aiVictim, 'war', { to: human.id }).ok, false);
-  assert.equal(startRaid(w, aiVictim, { to: human.id, units: { rifleman: 1 } }).ok, false);
+  // Fetheden olmadan (ör. nükleer patlama / null saldırgan) yıkılan AI adası tamamen yok olur
+  rules.buildingDestroyed(w, aiMeltdown, hqOf(aiMeltdown), 0);
+  assert.equal(aiMeltdown.eliminated, true);
+  assert.equal(aiMeltdown.owner, 0);
+  assert.equal(aiMeltdown.isAI, false);
+  assert.equal(isOnline(w, aiMeltdown), false);
+  assert.equal(aiMeltdown.buildings.length, 0);
+  assert.equal(canDamage(w, aiMeltdown.id, human.id, human.x, human.z, false), false);
+  assert.equal(rules.act(w, aiMeltdown, 'buyUnit', { type: 'rifleman', count: 1 }).ok, false);
+  assert.equal(rules.act(w, aiMeltdown, 'war', { to: human.id }).ok, false);
+  assert.equal(startRaid(w, aiMeltdown, { to: human.id, units: { rifleman: 1 } }).ok, false);
 
-  // Uzun süre tikler akıtılsa da elenen AI asla bina yapmaz, para kazanmaz, birlik üretmez, baskın atmaz
+  // Uzun süre tikler akıtılsa da elenen AI'ler asla dirilmez veya aksiyon almaz
   aiVictim.brain = { mood: {}, plan: null, dipAt: 0, nextAt: 0 };
+  aiMeltdown.brain = { mood: {}, plan: null, dipAt: 0, nextAt: 0 };
   think(w, aiVictim, { ais: [aiVictim], humans: [human], hqCap: 5, aiWars: 0, fights: new Map() });
+  think(w, aiMeltdown, { ais: [aiMeltdown], humans: [human], hqCap: 5, aiWars: 0, fights: new Map() });
   stepAll(w, 30, 0.2);
 
-  assert.equal(aiVictim.eliminated, true);
   assert.equal(aiVictim.isAI, false);
-  assert.equal(aiVictim.money, 0);
-  assert.equal(aiVictim.income, 0);
-  assert.equal(aiVictim.buildings.length, 0);
-  assert.deepEqual(aiVictim.units, {});
-  assert.equal(simOf(w).raids.filter((r) => r.from === aiVictim.id).length, 0);
+  assert.equal(aiMeltdown.eliminated, true);
+  assert.equal(aiMeltdown.money, 0);
+  assert.equal(aiMeltdown.buildings.length, 0);
+  assert.equal(simOf(w).raids.filter((r) => r.from === aiVictim.id || r.from === aiMeltdown.id).length, 0);
   assert.equal(rules.ensureAICount(w), 0);
 });
 
@@ -256,6 +263,42 @@ test('eski SQLite şemasından geriye dönük göç (migration) ve özel dbPath 
   const wCustom = mkWorld();
   dbCustom.save(wCustom, true);
   dbCustom.close();
+});
+
+test('SQLite yüklemede owner>0 ve eliminated=1 bozuk kayıtları otomatik onarır, elenen AI kaydını korur', (t) => {
+  const dir = mkdtempSync(pjoin(tmpdir(), 'ada-heal-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const db = openDb(dir);
+  const w = mkWorld();
+  const accId = db.addAccount('komutan', 'komutan', Buffer.alloc(1), Buffer.alloc(1), 1);
+  addHuman(w, accId, 'Komutan');
+  rules.ensureAICount(w);
+
+  const ais = [...w.nations.values()].filter((n) => isActiveAI(w, n));
+  const ai1 = ais[0];
+  const ai2 = ais[1];
+  destroyHQ(w, ai1, ai2);
+  assert.equal(ai2.owner, ai1.id);
+  assert.ok(!ai2.eliminated);
+  db.save(w, true);
+
+  // Eski/bozuk DB durumunu benzet: owner = ai1.id iken eliminated = 1 ve data içinde eliminated: true
+  const row = db.raw.prepare('SELECT data FROM nations WHERE id=?').get(ai2.id);
+  const corrupted = JSON.stringify({ ...JSON.parse(row.data), eliminated: true, eliminatedAt: 123 });
+  db.raw.prepare('UPDATE nations SET eliminated=1, data=? WHERE id=?').run(corrupted, ai2.id);
+  db.close();
+
+  const db2 = openDb(dir);
+  const w2 = mkWorld();
+  db2.load(w2);
+  const healed = w2.nations.get(ai2.id);
+  assert.equal(healed.owner, ai1.id, 'sahibi korunmalı');
+  assert.ok(!healed.eliminated, 'owner>0 kolonide eliminated otomatik temizlenmeli');
+  assert.equal(w2.eliminatedAIs.has(ai2.id), true, 'eski AI2 kalıcı elenmiş listesinde kalmalı');
+  assert.equal(isActiveAI(w2, healed), false);
+  assert.equal(rules.ensureAICount(w2), 0, 'yeniden tohumlama olmamalı');
+  db2.close();
 });
 
 test('raids.js oyun sınırları kaldırıldı (AI_RAIDS=null, FIELD=null)', () => {

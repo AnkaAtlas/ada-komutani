@@ -208,3 +208,43 @@ test('AI müttefik çevrimiçi oyuncudan proaktif asker talep eder; kabul/ret ve
   assert.equal(isEliminatedAI(w, aiAlly.id), true);
   assert.equal(troopRequestsFor(w, human.id).incoming.length, 0, 'elenen AI talepleri temizlenmeli');
 });
+
+test('AI-1, AI-2 ana adasını aldığında ada etkin koloni olur; insan doğrudan o adaya savaş açıp fethedebilir', () => {
+  const w = mkWorld();
+  const [human, sh] = addHuman(w, 1, 'Fatih');
+  rules.ensureAICount(w);
+
+  const ais = [...w.nations.values()].filter((x) => isActiveAI(w, x));
+  const ai1 = ais[0];
+  const ai2 = ais[1];
+  ai1.shieldUntil = 0;
+
+  // AI-1, AI-2'nin ana adasını fetheder
+  destroyHQ(w, ai1, ai2);
+  assert.equal(ai2.owner, ai1.id, 'AI-2 adası AI-1 kolonisi olmalı');
+  assert.ok(!ai2.eliminated, 'AI-1 tarafından alınan ada yok edilmiş ada olmamalı');
+  assert.equal(ai2.isAI, false);
+  assert.equal(isEliminatedAI(w, ai2.id), true, 'AI-2 kalıcı elenmeli');
+  assert.equal(rules.ensureAICount(w), 0, 'AI-2 yerine yenisi gelmemeli');
+
+  // İnsan, doğrudan AI-1'in aldığı AI-2 kolonisini hedefleyerek savaş ilan edebilir
+  const warRes = rules.act(w, human, 'war', { to: ai2.id }, sh);
+  assert.equal(warRes.ok, true, warRes.err);
+  assert.equal(relStatus(w, human.id, ai1.id), 'war');
+  assert.equal(relStatus(w, human.id, ai2.id), 'war');
+
+  // Hazırlık süresi bitince insan o koloniye baskın atıp fethedebilir
+  w.time = warRes.data.warAt + 5;
+  assert.equal(canDamage(w, human.id, ai2.id, ai2.x, ai2.z, true), true);
+  ai2.buildings = [hqOf(ai2)];
+  hqOf(ai2).hp = 120;
+  ai2.units = {};
+  human.units = { bomber: 6, tank: 6 };
+  const raidRes = rules.act(w, human, 'raid', { to: ai2.id, units: { bomber: 6, tank: 6 } }, sh);
+  assert.equal(raidRes.ok, true, raidRes.err);
+
+  for (let i = 0; i < 400 && ai2.owner !== human.id; i++) stepAll(w, 1, 0.2);
+  assert.equal(ai2.owner, human.id, 'insan AI-1 kolonisini fethedebilmeli');
+  assert.ok(!ai2.eliminated);
+  assert.equal(isEliminatedAI(w, ai2.id), true);
+});

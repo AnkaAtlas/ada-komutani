@@ -6,7 +6,7 @@ const FILT = { all: 'Hepsi', ally: 'Müttefik', enemy: 'Düşman', war: 'Savaş'
 const ORDER = { war: 0, enemy: 1, ally: 2, peace: 3 };
 const intelData = new Map(); // devlet id -> son casus uydu verisi
 export const relTag = () => { const i = h('span', { class: 'rti' }), t = h('span'), e = h('span', { class: 'reltag' }, i, t); e.set = (s, text) => { if (e._s !== s) { e._s = s; e.className = 'reltag r-' + s; i.replaceChildren(icon(REL[s].ic)); } setText(t, text || REL[s].name); }; return e; };
-export const kindOf = (n) => (n.eliminated ? 'Yok edilmiş ada' : n.owner ? 'Ele geçirilmiş ada' : n.isAI ? AI_PERSONALITIES[n.personality]?.name || 'Yapay zekâ' : n.online ? 'Oyuncu, çevrimiçi' : 'Oyuncu, çevrimdışı');
+export const kindOf = (n) => (n.eliminated && !n.owner ? 'Yok edilmiş ada' : n.owner ? 'Ele geçirilmiş ada' : n.isAI ? AI_PERSONALITIES[n.personality]?.name || 'Yapay zekâ' : n.online ? 'Oyuncu, çevrimiçi' : 'Oyuncu, çevrimdışı');
 const repWord = (r) => (r >= 75 ? 'güvenilir' : r >= 45 ? 'tarafsız' : r >= 20 ? 'şüpheli' : 'hain');
 
 /** Savaş onayı: sonuçları tek tek söyler */

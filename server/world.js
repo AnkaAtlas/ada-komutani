@@ -63,11 +63,12 @@ export const atWar = (world, a, b) => { a = rootId(world, a); b = rootId(world, 
 export const nationAtSlot = (world, slot) => world.nations.get(world.slots.get(slot));
 export const nationAt = (world, x, z) => { const s = slotAt(x, z); const n = s < 0 ? null : nationAtSlot(world, s); return n && inTerritory(n, x, z) ? n : null; };
 export const isMainIsland = (n) => !!n && !n.owner && (n.mainIslandId == null || n.mainIslandId === n.id);
-export const isEliminatedNation = (n) => !!n?.eliminated;
+export const isEliminatedNation = (n) => !!n?.eliminated && !n.owner;
 export const isEliminatedAI = (world, nOrId) => {
   if (nOrId == null) return false;
-  if (typeof nOrId === 'object') return !!nOrId.eliminated || !!world?.eliminatedAIs?.has(nOrId.id);
-  return !!world?.eliminatedAIs?.has(nOrId) || !!world?.nations?.get(nOrId)?.eliminated;
+  if (typeof nOrId === 'object') return (!!nOrId.eliminated && !nOrId.owner) || !!world?.eliminatedAIs?.has(nOrId.id);
+  const n = world?.nations?.get(nOrId);
+  return !!world?.eliminatedAIs?.has(nOrId) || (!!n?.eliminated && !n.owner);
 };
 export const isActiveAI = (world, n) => !!n && !!n.isAI && !n.owner && !n.eliminated && !world?.eliminatedAIs?.has(n.id);
 
@@ -126,6 +127,9 @@ export function eliminateAI(world, n, by = null, { conquered = false } = {}) {
     n.wasAI = true;
     n.mainIslandId = mainIslandId;
     n.originMainIslandId = mainIslandId;
+    delete n.eliminated;
+    delete n.eliminatedAt;
+    delete n.eliminatedBy;
   } else {
     Object.assign(n, {
       owner: 0, isAI: false, wasAI: true, eliminated: true, eliminatedAt: world.time, eliminatedBy: byId,
@@ -140,8 +144,8 @@ export function eliminateAI(world, n, by = null, { conquered = false } = {}) {
   return true;
 }
 
-export const isOnline = (world, n0) => { const nation = rootOf(world, n0); if (!nation || nation.eliminated) return false; return isActiveAI(world, nation) || (nation.accountId != null && world.sessions.has(nation.accountId)); };
-export const isShielded = (world, nation) => !nation || !!nation.eliminated || nation.shieldUntil > world.time || (!!nation.owner && rootOf(world, nation).shieldUntil > world.time) || !isOnline(world, nation);
+export const isOnline = (world, n0) => { const nation = rootOf(world, n0); if (!nation || (nation.eliminated && !nation.owner)) return false; return isActiveAI(world, nation) || (nation.accountId != null && world.sessions.has(nation.accountId)); };
+export const isShielded = (world, nation) => !nation || (!!nation.eliminated && !nation.owner) || nation.shieldUntil > world.time || (!!nation.owner && rootOf(world, nation).shieldUntil > world.time) || !isOnline(world, nation);
 
 /** Hasar izni. Binalar yalnız etkin savaşta ve kalkansızken; birlikler cephede müttefik olmayan herkese, dışarıda düşman/savaşa ve müttefikin adasında onun düşmanına açık. */
 export function canDamage(world, from, to, x, z, isBuilding = false) {
