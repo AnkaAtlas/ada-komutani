@@ -135,6 +135,34 @@ test('asker: duvardan geçmez, kutuya çıkar, zıplar, yüzer, paraşüt', (t) 
   const p = F.createSoldier({ y: 500, ground: false, vz: -80 }); let ch = false; for (let i = 0; i < 60 * 60 && !p.ground; i++) { F.stepSoldier(p, F.newSoldierCtl(), FLAT, DT); ch ||= p.chute; } assert.ok(ch && p.ground && p.landed === 0, `paraşüt ${ch} ${p.landed}`);
   info(t, `zıplama ${h.toFixed(2)} m`);
 });
+test('asker: Shift basılıyken her yöne (ileri, geri, sağ, sol, çapraz) koşar', () => {
+  const dirs = [
+    ['ileri', 0, 1],
+    ['geri', 0, -1],
+    ['sağ', 1, 0],
+    ['sol', -1, 0],
+    ['ileri-sağ', 1, 1],
+    ['geri-sol', -1, -1],
+    ['geri-sağ', 1, -1],
+  ];
+  for (const [label, mx, mz] of dirs) {
+    const sr = F.createSoldier({ y: 2.2 }), cr = { ...F.newSoldierCtl(), mx, mz, sprint: true };
+    const sw = F.createSoldier({ y: 2.2 }), cw = { ...F.newSoldierCtl(), mx, mz, sprint: false };
+    for (let i = 0; i < 60; i++) { F.stepSoldier(sr, cr, FLAT, DT); F.stepSoldier(sw, cw, FLAT, DT); }
+    assert.equal(sr.run, true, `${label}: Shift ile s.run true olmalı`);
+    assert.equal(sw.run, false, `${label}: Shift olmadan s.run false olmalı`);
+    assert.ok(Math.abs(sr.moving - F.SOLDIER.run) < 0.05, `${label}: koşma hızı ${sr.moving} != ${F.SOLDIER.run}`);
+    const expectedWalk = mz < -0.1 ? F.SOLDIER.walk * 0.75 : F.SOLDIER.walk;
+    assert.ok(Math.abs(sw.moving - expectedWalk) < 0.05, `${label}: yürüme hızı ${sw.moving} != ${expectedWalk}`);
+    assert.ok(sr.moving > sw.moving + 1, `${label}: koşma yürümeden belirgin hızlı olmalı`);
+  }
+  // Dururken, çömelirken ve nişan alırken Shift koşmayı açmaz
+  for (const [label, extra] of [['dururken', { mx: 0, mz: 0 }], ['çömelirken', { mx: 1, mz: 0, crouch: true }], ['nişan alırken', { mx: 0, mz: -1, aim: true }]]) {
+    const s = F.createSoldier({ y: 2.2 }), c = { ...F.newSoldierCtl(), sprint: true, ...extra };
+    for (let i = 0; i < 30; i++) F.stepSoldier(s, c, FLAT, DT);
+    assert.equal(s.run, false, `${label}: koşma kapalı olmalı`);
+  }
+});
 test('asker: cephede 5 dakika rastgele koşu; kutuların içinde kalmaz, NaN yok', () => {
   const rnd = mulberry32(3), [x, y, z] = frontSpawn(rnd), s = F.createSoldier({ x, y, z }), c = F.newSoldierCtl(), e = { heightAt: frontHeight, boxes: (X, Z, r) => FRONT_BOXES.filter((b) => Math.hypot(b.x - X, b.z - Z) < r + 8) };
   for (let i = 0; i < 60 * 300; i++) { if (i % 50 === 0) Object.assign(c, { yaw: s.x * s.x + s.z * s.z > 6e4 ? Math.atan2(s.x, s.z) : rnd() * 6.28, mz: rnd() > 0.2 ? 1 : -1, mx: rnd() * 2 - 1, sprint: rnd() > 0.4, jump: rnd() > 0.6, crouch: rnd() > 0.9 }); F.stepSoldier(s, c, e, DT); finite(s);

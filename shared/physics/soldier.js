@@ -26,11 +26,11 @@ function sub(s, c, env, dt) {
   const terr = env.heightAt(s.x, s.z), g0 = support(s, env, list, S.step);
   const swim = g0 < -1.25 && s.y < -1.0; s.swim = swim;
   const wantC = c.crouch && !swim && !s.chute; s.crouch = lag(s.crouch, wantC ? 1 : 0, 0.07, dt);
-  const running = c.sprint && mz > 0.1 && !c.aim && !wantC && s.stamina > 0.02 && s.ground;
-  s.stamina = clamp(s.stamina + (running && m > 0.1 ? -dt / 14 : dt / 7), 0, 1);
-  let top = swim ? S.swim * (c.sprint ? 1.35 : 1) : wantC ? S.crouch : c.aim ? S.aim : running ? S.run : S.walk; if (mz < -0.1 && !swim) top *= 0.75;
+  const running = c.sprint && m > 0.1 && !c.aim && !wantC && s.stamina > 0.02 && s.ground;
+  s.stamina = clamp(s.stamina + (running ? -dt / 14 : dt / 7), 0, 1);
+  let top = swim ? S.swim * (c.sprint ? 1.35 : 1) : wantC ? S.crouch : c.aim ? S.aim : running ? S.run : S.walk; if (mz < -0.1 && !swim && !running) top *= 0.75;
   if (terr < 0 && !swim && s.y < 0) top *= clamp(1 + terr * 0.45, 0.45, 1); // sığ suda yavaş
-  s.run = running && m > 0.1;
+  s.run = running;
   let acc = s.ground ? 42 : swim ? 7 : 13;
   if (s.chute) { top = 7.5; acc = 3.2; }
   // yatay hız hedefe doğru
