@@ -2,6 +2,22 @@
 /** Yerel adresleri tek biçime indirir */
 export const cleanIp = (a) => String(a || '').replace(/^::ffff:/i, '');
 export const isLocal = (ip) => ip === '' || ip === '::1' || ip.startsWith('127.');
+const firstHeaderIp = (v) => {
+  const raw = Array.isArray(v) ? v[0] : v;
+  if (typeof raw !== 'string') return '';
+  const first = raw.split(',')[0].trim().replace(/^\[|\]$/g, '');
+  if (!first || first.length > 64 || /[\s\u0000-\u001f]/.test(first)) return '';
+  return cleanIp(first);
+};
+/** İstemci IP adresini çıkarır. trustProxy açıksa X-Forwarded-For / X-Real-IP / CF-Connecting-IP başlıklarını dikkate alır. */
+export function clientIp(req, trustProxy = false) {
+  if (trustProxy && req?.headers) {
+    const h = req.headers;
+    const forwarded = firstHeaderIp(h['x-forwarded-for']) || firstHeaderIp(h['x-real-ip']) || firstHeaderIp(h['cf-connecting-ip']);
+    if (forwarded) return forwarded;
+  }
+  return cleanIp(req?.socket?.remoteAddress || '');
+}
 
 export function createBans(db) {
   db.raw.exec('CREATE TABLE IF NOT EXISTS bans(kind TEXT NOT NULL, key TEXT NOT NULL, account_id INTEGER NOT NULL, name TEXT NOT NULL, reason TEXT NOT NULL, until REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY(kind, key))');

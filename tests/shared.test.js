@@ -17,10 +17,10 @@ test('başlangıç adası küçük ve karargâh zemini düz', () => {
   for (let s = 0; s < 60; s++) { const c = T.starterCells(s), n = T.countLand(c); assert.ok(n >= 28 && n <= 48, String(n)); for (const [x, z] of [[-19, -19], [19, 19], [0, 0]]) assert.equal(T.islandHeight(c, x, z), LAND_Y); }
 });
 test('kara karesi her noktasında köşe dışında kara; açık deniz dip', () => { const c = T.starterCells(1); assert.ok(T.islandHeight(c, 250, 250) < -10); });
-test('canPlace: deniz, çakışma, seviye, kıyı', () => {
+test('canPlace: deniz, çakışma, kıyı (seviye kilidi yok)', () => {
   const n = nation(); assert.equal(T.canPlace(n, 'oil', 14, 15, 0).ok, true);
-  assert.match(T.canPlace(n, 'oil', 15, 15, 0).err, /başka bina/); assert.match(T.canPlace(n, 'oil', 1, 1, 0).err, /kara/); assert.match(T.canPlace(n, 'airbase', 10, 10, 0).err, /seviye/);
-  n.buildings[0].level = 3; n.cells.fill(1, 0, GRID * 20); assert.equal(T.canPlace(n, 'airbase', 2, 2, 0).ok, true); assert.match(T.canPlace(n, 'port', 8, 8, 0).err, /Kıyı/);
+  assert.match(T.canPlace(n, 'oil', 15, 15, 0).err, /başka bina/); assert.match(T.canPlace(n, 'oil', 1, 1, 0).err, /kara/); assert.match(T.canPlace(n, 'airbase', 10, 10, 0).err, /kara/);
+  n.cells.fill(1, 0, GRID * 20); assert.equal(T.canPlace(n, 'airbase', 2, 2, 0).ok, true); assert.match(T.canPlace(n, 'port', 8, 8, 0).err, /Kıyı/);
 });
 test('canFill yalnız karaya komşu denize', () => { const n = nation(); assert.equal(T.canFill(n, 0), false); let k = 0; for (let i = 0; i < GRID * GRID; i++) if (T.canFill(n, i)) k++; assert.ok(k > 10); });
 test('gemi derin suda, kara aracı karada doğar', () => {

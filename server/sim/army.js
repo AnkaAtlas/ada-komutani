@@ -16,9 +16,13 @@ export function sendFront(world, n, count) {
   if ((n.units.rifleman || 0) < count) return err('Stokta yeterli Piyade yok');
   if (!a) L.set(n.id, a = { nationId: n.id, ents: [], wait: 0, kills: 0, earned: 0, lost: 0, dirty: true, sentAt: 0 }); stock(world, n, 'rifleman', -count); a.wait += count; a.dirty = true; land(world, S, a); return ok({ count, n: a.ents.length, wait: a.wait });
 }
-/** Sıradakileri sahaya indirir: aynı anda devlet başına ARMY_MAX, toplam ARMY_TOTAL piyade savaşır */
+/** Sıradakileri sahaya indirir: ARMY_MAX / ARMY_TOTAL null ise sınır yoktur */
 function land(world, S, a) {
-  let all = 0; for (const x of armiesOf(S).values()) all += x.ents.length; const count = Math.min(a.wait, ARMY_MAX - a.ents.length, ARMY_TOTAL - all); if (count <= 0) return; a.wait -= count; const n = world.nations.get(a.nationId), at = frontSpot(world, n.id); let sq = null;
+  let all = 0; for (const x of armiesOf(S).values()) all += x.ents.length;
+  const perCap = ARMY_MAX == null ? a.wait : Math.max(0, ARMY_MAX - a.ents.length);
+  const totCap = ARMY_TOTAL == null ? a.wait : Math.max(0, ARMY_TOTAL - all);
+  const count = Math.min(a.wait, perCap, totCap); if (count <= 0) return;
+  a.wait -= count; const n = world.nations.get(a.nationId), at = frontSpot(world, n.id); let sq = null;
   for (let i = 0; i < count; i++) {
     if (!sq || sq.m.length >= SQUAD) sq = { m: [], until: 0, gx: at[0], gz: at[2] }; let x = at[0], z = at[2]; for (let k = 0; k < 8; k++) { const q = at[0] + rnd(-9, 9), w = at[2] + rnd(-9, 9), g = groundY(world, q, w); if (g > 1.6 && !insideBox(world, q, g + 1, w, -0.5)) { x = q; z = w; break; } }
     const e = addEnt(world, 'rifleman', n.id, x, groundY(world, x, z), z, at[3], { role: 'army', ref: a }); initSoldier(e, { rpg: i % 6 === 5, ox: rnd(-8, 8), oz: rnd(-8, 8), aim: ARMY_AIM, sq }); e.maxHp = Math.round(e.maxHp * ARMY_HP); e.hp = e.maxHp; e.protUntil = world.time + 3; sq.m.push(e); a.ents.push(e);
@@ -42,7 +46,8 @@ export function stepArmy(world, dt) {
   for (const a of [...L.values()]) {
     const n = world.nations.get(a.nationId); let k = 0; for (const e of a.ents) if (!e.removed) a.ents[k++] = e; if (k !== a.ents.length) a.dirty = true; a.ents.length = k;
     if (!n) { for (const e of a.ents) removeEnt(world, e); L.delete(a.nationId); continue; }
-    if (a.wait && now > (a.landAt || 0) && (k <= ARMY_MAX - SQUAD || k + a.wait <= ARMY_MAX)) { a.landAt = now + 4; land(world, S, a); k = a.ents.length; }
+    const needLand = ARMY_MAX == null || k <= ARMY_MAX - SQUAD || k + a.wait <= ARMY_MAX;
+    if (a.wait && now > (a.landAt || 0) && needLand) { a.landAt = now + 4; land(world, S, a); k = a.ents.length; }
     if (!k && a.wait) { if (a.dirty && now - (a.at || 0) > 0.5) tell(world, a, n); continue; }
     if (!k) { ownerOf(world, n)?.session.send({ t: 'banner', title: 'Cephe birliğin tükendi', text: `${a.kills} düşman vurdu, ${a.earned} $ kazandırdı.`, kind: 'war' }); L.delete(a.nationId); tell(world, a, n); continue; }
     for (const e of a.ents) {

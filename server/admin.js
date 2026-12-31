@@ -3,7 +3,7 @@ import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { createLimiter } from './auth.js';
 import { createWorld, islandsOf } from './world.js';
 import { initMarket } from './market.js';
-import { addMoney, createNation, ensureAICount, MAX_AMOUNT } from './rules.js';
+import * as rules from './rules.js';
 import { banner, makePeace, resetDiplomacy } from './diplomacy.js';
 import { resetAI } from './ai/nationAI.js';
 
@@ -16,12 +16,14 @@ const newPass = () => { const c = Array.from({ length: 8 }, () => LETTERS[random
 export function resetWorld(world, keep = []) {
   const { out, simApi, time, sessions } = world; for (const k of Object.keys(world)) delete world[k];
   Object.assign(world, createWorld(), { out, simApi, time, sessions, startedAt: time, news: [], chat: [], perf: { ms: 0, max: 0, skipped: 0 } }); resetAI(world); resetDiplomacy(world); initMarket(world);
-  for (const k of keep) createNation(world, { ...k, isAI: false, personality: null }); ensureAICount(world);
+  for (const k of keep) rules.createNation(world, { ...k, isAI: false, personality: null }); rules.ensureAICount(world);
 }
 
-/** tell(şifre, girenAd|null): yeni şifreyi sunucu penceresine yazar */
-export function createAdmin({ world, db, net, bans, tell, log = console.log }) {
-  let pass = newPass(); const show = () => tell(pass, null);
+/** tell(şifre, girenAd|null): yeni şifreyi sunucu penceresine yazar. adminPassword verilirse sabit şifre olarak kullanılır ve ekrana basılmaz. */
+export function createAdmin({ world, db, net, bans, tell, log = console.log, adminPassword = '' }) {
+  const fixedPass = typeof adminPassword === 'string' && adminPassword.trim() ? adminPassword.trim() : '';
+  let pass = fixedPass || newPass();
+  const show = () => { if (fixedPass) log('  Yönetim paneli : Tablet > Yönetim (ADMIN_PASSWORD ortam değişkeni ile ayarlı)'); else tell(pass, null); };
   const bad = createLimiter(5, 300), badAll = createLimiter(30, 300);
   const main = (id) => { const n = Number.isSafeInteger(id) ? world.nations.get(id) : null; return n && !n.owner ? n : null; };
   const state = () => ({
@@ -31,7 +33,7 @@ export function createAdmin({ world, db, net, bans, tell, log = console.log }) {
   const OPS = {
     state: () => ok(state()),
     /** amount eksi olabilir */
-    money(s, { nation, amount }) { const n = main(nation); if (!n || n.isAI) return err('Oyuncu bulunamadı'); if (!Number.isSafeInteger(amount) || !amount || Math.abs(amount) > MAX_AMOUNT) return err('Geçersiz miktar'); addMoney(world, n, amount); banner(world, n, amount > 0 ? 'Yönetimden para geldi' : 'Yönetim para aldı', `${Math.abs(amount)} $`, 'money'); return ok(state()); },
+    money(s, { nation, amount }) { const maxAmt = Number.isFinite(rules.MAX_AMOUNT) ? rules.MAX_AMOUNT : Number.MAX_SAFE_INTEGER; const n = main(nation); if (!n || n.isAI || n.eliminated || n.accountId == null) return err('Oyuncu bulunamadı'); if (!Number.isSafeInteger(amount) || !amount || Math.abs(amount) > maxAmt) return err('Geçersiz miktar'); rules.addMoney(world, n, amount); banner(world, n, amount > 0 ? 'Yönetimden para geldi' : 'Yönetim para aldı', `${Math.abs(amount)} $`, 'money'); return ok(state()); },
     kick(s, { account }) { const t = world.sessions.get(account); if (!t) return err('Oyuncu çevrimiçi değil'); if (t === s) return err('Kendini atamazsın'); net.kick(account, 'Yönetici seni oyundan çıkardı.'); return ok(state()); },
     /** Oyuncuyu çıkarır ve girişini engeller. hours 0: süresiz ; device: son kullandığı cihaz da engellenir */
     ban(s, { account, hours, reason, device }) {
@@ -60,7 +62,13 @@ export function createAdmin({ world, db, net, bans, tell, log = console.log }) {
     handle(s, args) {
       const g = args && typeof args === 'object' && !Array.isArray(args) ? args : {}; if (g.op === 'login') {
         if (bad.blocked(s.accountId) || badAll.blocked('*')) return err('Çok fazla yanlış deneme. Birkaç dakika bekle');
-        if (typeof g.pass !== 'string' || !timingSafeEqual(sum(plain(g.pass.slice(0, 200))), sum(plain(pass)))) { bad.hit(s.accountId); badAll.hit('*'); return err('Şifre yanlış. Geçerli şifre sunucu penceresinde yazar'); } bad.clear(s.accountId); s.admin = true; pass = newPass(); tell(pass, s.name); return ok(state());
+        const raw = typeof g.pass === 'string' ? g.pass.slice(0, 200) : '';
+        const good = fixedPass ? (!!raw && timingSafeEqual(sum(raw), sum(fixedPass))) : (!!raw && timingSafeEqual(sum(plain(raw)), sum(plain(pass))));
+        if (!good) { bad.hit(s.accountId); badAll.hit('*'); return err(fixedPass ? 'Şifre yanlış.' : 'Şifre yanlış. Geçerli şifre sunucu penceresinde yazar'); }
+        bad.clear(s.accountId); s.admin = true;
+        if (fixedPass) log(`[yönetim] ${s.name} panele girdi.`);
+        else { pass = newPass(); tell(pass, s.name); }
+        return ok(state());
       }
       if (!s.admin) return err('Önce yönetim şifresini gir'); if (!Object.hasOwn(OPS, g.op)) return err('Bilinmeyen işlem');
       try { return OPS[g.op](s, g); } catch (e) { console.error('[yönetim]', g.op, e); return err('İşlem yapılamadı'); }

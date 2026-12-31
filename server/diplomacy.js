@@ -1,10 +1,10 @@
 // İlişki geçişleri: ittifak, düşmanlık, savaş, barış. Her geçiş rel yayını + gerekiyorsa haber ve banner üretir.
 import { WAR_PREP, AI_PERSONALITIES } from '../shared/config.js';
-import { relKey, relation, relStatus, isShielded, isOnline, rootOf } from './world.js';
+import { relKey, relation, relStatus, isShielded, isOnline, rootOf, isActiveAI } from './world.js';
 import { repChange } from './rules.js';
 import { marketImpact } from './market.js';
 
-export const OFFER_LIFE = 120, OFFER_COOLDOWN = 60, REJECT_COOLDOWN = 180, TRUCE = 180, MAX_ALLIES = 6, AFK_CEASEFIRE = 600;
+export const OFFER_LIFE = 120, OFFER_COOLDOWN = 60, REJECT_COOLDOWN = 180, TRUCE = 180, MAX_ALLIES = null, AFK_CEASEFIRE = 600;
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
 export const resetDiplomacy = (world) => cools.delete(world);
 const cools = new WeakMap(); // world -> Map("tür:kimden:kime" -> bitiş)
@@ -31,7 +31,7 @@ function ally(world, n, to) {
   if (r.offer?.from === to.id && r.offer.type === 'ally') return accept(world, n, to);
   if (r.offer) return err('Teklifin zaten yanıt bekliyor');
   const c = cooling(world, `ally:${n.id}:${to.id}`); if (c) return err(`Bu devlete yeniden teklif için ${c} sn bekle`);
-  if (withStatus(world, n.id, 'ally').length >= MAX_ALLIES) return err(`En çok ${MAX_ALLIES} müttefikin olabilir`);
+  if (MAX_ALLIES != null && withStatus(world, n.id, 'ally').length >= MAX_ALLIES) return err(`En çok ${MAX_ALLIES} müttefikin olabilir`);
   setCool(world, `ally:${n.id}:${to.id}`, OFFER_COOLDOWN);
   setRel(world, n.id, to.id, { offer: { type: 'ally', from: n.id, at: world.time } });
   banner(world, to, 'İttifak teklifi', `${n.name} seninle ittifak kurmak istiyor. Yanıtını Diplomasi ekranından ver.`, 'ally');
@@ -40,8 +40,8 @@ function ally(world, n, to) {
 export function accept(world, n, from) {
   const r = relation(world, n.id, from.id), o = r.offer; if (!o || o.from !== from.id) return err('Bu devletten bekleyen bir teklif yok');
   if (o.type === 'peace') { makePeace(world, n, from); return ok(); }
-  if (withStatus(world, n.id, 'ally').length >= MAX_ALLIES) return err(`En çok ${MAX_ALLIES} müttefikin olabilir`);
-  if (withStatus(world, from.id, 'ally').length >= MAX_ALLIES) return err('Karşı tarafın müttefik sınırı dolmuş');
+  if (MAX_ALLIES != null && withStatus(world, n.id, 'ally').length >= MAX_ALLIES) return err(`En çok ${MAX_ALLIES} müttefikin olabilir`);
+  if (MAX_ALLIES != null && withStatus(world, from.id, 'ally').length >= MAX_ALLIES) return err('Karşı tarafın müttefik sınırı dolmuş');
   setRel(world, n.id, from.id, { status: 'ally', since: world.time, warAt: 0, by: 0, offer: null });
   repChange(world, n, 2); repChange(world, from, 2);
   world.out.news(`${from.name} ile ${n.name} ittifak kurdu.`, 'ally', [n.id, from.id]);
@@ -98,16 +98,16 @@ function war(world, n, to) {
   banner(world, n, 'Savaş ilan ettin', `${to.name} ile çatışma ${WAR_PREP} sn sonra başlıyor.${betrayed ? ' İhanet itibarını 30 puan düşürdü.' : ''}`, 'war');
   // Saldıranın müttefikleri: ihanete ya da ortak müttefike saldırıya tepki gösterir.
   for (const id of mine) {
-    const a = world.nations.get(id); if (!a) continue; const shared = theirs.includes(id);
+    const a = world.nations.get(id); if (!a || a.eliminated) continue; const shared = theirs.includes(id);
     if (!betrayed && !shared) continue;
-    if (a.isAI) { if (shared ? loyalty(a) > 0.2 : Math.random() < 0.3 + loyalty(a) * 0.6) breakAlly(world, a, n), repChange(world, a, 5); }
-    else banner(world, a, betrayed ? 'Müttefikin ihanet etti' : 'Müttefiklerin savaşta', `${n.name}, ${to.name} devletine saldırdı. İttifakını gözden geçir.`, 'war');
+    if (isActiveAI(world, a)) { if (shared ? loyalty(a) > 0.2 : Math.random() < 0.3 + loyalty(a) * 0.6) breakAlly(world, a, n), repChange(world, a, 5); }
+    else if (!a.isAI) banner(world, a, betrayed ? 'Müttefikin ihanet etti' : 'Müttefiklerin savaşta', `${n.name}, ${to.name} devletine saldırdı. İttifakını gözden geçir.`, 'war');
   }
   // Savunma çağrısı. İnsana karşı en çok bir AI müttefik katılır.
   let joined = 0; const cap = n.isAI ? 3 : 1;
   for (const id of theirs) {
-    const a = world.nations.get(id); if (!a || relStatus(world, id, n.id) === 'war') continue;
-    if (!a.isAI) { banner(world, a, 'Müttefikin saldırıya uğradı', `${n.name}, müttefikin ${to.name} devletine savaş açtı. Savaş ilan ederek yardım edebilirsin.`, 'war'); continue; }
+    const a = world.nations.get(id); if (!a || a.eliminated || relStatus(world, id, n.id) === 'war') continue;
+    if (!isActiveAI(world, a)) { if (!a.isAI) banner(world, a, 'Müttefikin saldırıya uğradı', `${n.name}, müttefikin ${to.name} devletine savaş açtı. Savaş ilan ederek yardım edebilirsin.`, 'war'); continue; }
     if (joined >= cap || relStatus(world, id, n.id) === 'ally' || isShielded(world, n) || Math.random() > loyalty(a) * (0.5 + to.reputation / 160)) continue;
     joined++; startWar(world, a, n, world.time + WAR_PREP + 10); repChange(world, a, 2);
     world.out.news(`${a.name}, müttefiki ${to.name} için ${n.name} devletine karşı savaşa girdi.`, 'war', [a.id, n.id, to.id]);
@@ -134,17 +134,18 @@ function peace(world, n, to) {
 const OPS = { ally, accept, reject, breakAlly, enemy, unenemy, war, peace };
 export function diploAct(world, nation, a, otherId) {
   const o = Number.isSafeInteger(otherId) ? rootOf(world, world.nations.get(otherId)) : null; // fethedilmiş ada için muhatap sahibidir
-  if (!o) return err('Böyle bir devlet yok'); if (o.id === nation.id) return err('Bunu kendi devletine yapamazsın');
+  if (!o) return err('Böyle bir devlet yok'); if (nation.eliminated || o.eliminated) return err('Bu devlet yok edildi'); if (o.id === nation.id) return err('Bunu kendi devletine yapamazsın');
   return OPS[a](world, nation, o);
 }
 export const DIPLO_OPS = new Set(Object.keys(OPS));
 
 /** Teklif zaman aşımı ve çevrimdışı taraf için ateşkes. ~1 sn'de bir çağrılır. */
 export function stepDiplomacy(world) {
-  for (const [k, r] of world.relations) {
-    if (r.offer && world.time - r.offer.at > OFFER_LIFE) { const [a, b] = k.split(':').map(Number); setRel(world, a, b, { offer: null }); }
+  for (const [k, r] of [...world.relations]) {
+    const [aId, bId] = k.split(':').map(Number), a = world.nations.get(aId), b = world.nations.get(bId);
+    if (!a || !b || a.eliminated || b.eliminated) { world.relations.delete(k); world.dirtyRel = true; continue; }
+    if (r.offer && world.time - r.offer.at > OFFER_LIFE) setRel(world, aId, bId, { offer: null });
     if (r.status !== 'war') continue;
-    const [a, b] = k.split(':').map((i) => world.nations.get(+i)); if (!a || !b) { world.relations.delete(k); world.dirtyRel = true; continue; }
     const gone = [a, b].find((n) => !isOnline(world, n) && world.time - Math.max(n.lastOnline || 0, r.since, world.startedAt || 0) > AFK_CEASEFIRE);
     if (gone) makePeace(world, a, b, `${gone.name} yokken savaş donduruldu: ${a.name} ile ${b.name} arasında ateşkes.`);
   }

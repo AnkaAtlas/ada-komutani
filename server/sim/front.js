@@ -2,7 +2,7 @@
 import { CRATE_REWARD, WEAPONS } from '../../shared/config.js';
 import { frontSpawn } from '../../shared/terrain.js';
 import { WEAPON_INDEX } from '../../shared/protocol.js';
-import { relStatus } from '../world.js';
+import { relStatus, isActiveAI } from '../world.js';
 import { simOf, addEnt, removeEnt, rnd, pick, setFlag, F, seenBy, gridMove } from './state.js';
 import { groundY, insideBox, supportY } from './collide.js';
 import { initSoldier, initVehicle, stepUnitAI } from './ai.js';
@@ -14,9 +14,9 @@ export const FRONT_MIN = 14, FRONT_MAX = 40;
 export const frontOf = (S) => S.front || (S.front = { squads: [], nextWave: 0, nextVeh: 0, kills: 0, pool: [], poolAt: 0, asleep: false });
 const dry = (r) => { for (let i = 0; i < 12; i++) { const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r, x = Math.cos(a) * d, z = Math.sin(a) * d, g = groundY(null, x, z); if (g > 2 && !insideBox(null, x, g + 1, z, -1)) return [x, z]; } return [0, 20]; };
 
-function nations(world, F1) { // o sıralarda cephede olan 4 AI devleti; zamanla değişir
-  if (world.time > F1.poolAt || !F1.pool.length || F1.pool.some((id) => id && !world.nations.has(id))) {
-    F1.poolAt = world.time + 150; const l = []; for (const n of world.nations.values()) if (n.isAI) l.push(n.id); F1.pool = []; while (F1.pool.length < 4 && l.length) F1.pool.push(l.splice((Math.random() * l.length) | 0, 1)[0]); if (!F1.pool.length) F1.pool = [0];
+function nations(world, F1) { // o sıralarda cephede olan 4 aktif AI devleti; zamanla değişir
+  if (world.time > F1.poolAt || !F1.pool.length || F1.pool.some((id) => id && !isActiveAI(world, world.nations.get(id)))) {
+    F1.poolAt = world.time + 150; const l = []; for (const n of world.nations.values()) if (isActiveAI(world, n)) l.push(n.id); F1.pool = []; while (F1.pool.length < 4 && l.length) F1.pool.push(l.splice((Math.random() * l.length) | 0, 1)[0]); if (!F1.pool.length) F1.pool = [0];
   } return F1.pool;
 }
 function goal(world, S, sq) {

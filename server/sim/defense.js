@@ -15,13 +15,15 @@ export const hostileTo = (world, n, u) => { if (u.nationId === n.id || !u.nation
 export function scanThreats(world) {
   const S = simOf(world), slot = S.tick % 10;
   for (const n of world.nations.values()) {
-    if (n.id % 10 !== slot) continue; let l = S.threats.get(n.id); if (l) l.length = 0; if (!S.units.length) continue;
+    if (n.id % 10 !== slot) continue;
+    if (n.eliminated) { S.threats.delete(n.id); S.turrets.delete(n.id); continue; }
+    let l = S.threats.get(n.id); if (l) l.length = 0; if (!S.units.length) continue;
     for (const u of S.units) { const dx = u.x - n.x, dz = u.z - n.z; if (dx * dx + dz * dz > SCAN_R * SCAN_R || u.hp <= 0 || u.nationId === n.id || (u.cls === 'soldier' && isFront(u.x, u.z))) continue; if (!hostileTo(world, n, u)) continue; if (!l) S.threats.set(n.id, l = []); l.push(u); }
   }
 }
 export function stepDefense(world, dt) {
   const S = simOf(world); scanThreats(world);
-  for (const [id, l] of S.threats) { if (!l.length) { continue; } const n = world.nations.get(id); if (!n) { S.threats.delete(id); continue; } defend(world, S, n, l, dt); }
+  for (const [id, l] of S.threats) { if (!l.length) { continue; } const n = world.nations.get(id); if (!n || n.eliminated) { S.threats.delete(id); S.turrets.delete(id); continue; } defend(world, S, n, l, dt); }
 }
 function defend(world, S, n, threats, dt) {
   const now = world.time, pw = powerOf(n); let radar = -1; let T = S.turrets.get(n.id); if (!T || T.size > n.buildings.length + 30) S.turrets.set(n.id, T = new Map());
@@ -65,7 +67,7 @@ export function stepContacts(world) {
     for (const u of S.units) {
       if (u.nationId === n.id || u.hp <= 0 || u === me) continue; const big = u.cls !== 'soldier' && u.cls !== 'land'; const d = Math.hypot(u.x - p.x, u.z - p.z);
       let see = d < (u.cls === 'soldier' ? 110 : u.cls === 'land' ? 260 : 800); if (!see && big) { const R = me ? ONBOARD[me.type] || 0 : 0; see = d < R * (u.armor === 'air' && u.y < LOW_ALT ? 0.5 : 1) || radars.some((r) => radarSees(world, r, u)); } if (!see) continue;
-      list.push({ id: u.id, type: u.type, x: Math.round(u.x), y: Math.round(u.y), z: Math.round(u.z), nationId: u.nationId, rel: relStatus(world, n.id, u.nationId) }); if (list.length >= 80) break;
+      list.push({ id: u.id, type: u.type, x: Math.round(u.x), y: Math.round(u.y), z: Math.round(u.z), nationId: u.nationId, rel: relStatus(world, n.id, u.nationId) });
     }
     if (list.length || p.contactsN) p.session.send({ t: 'contacts', list }); p.contactsN = list.length;
   }

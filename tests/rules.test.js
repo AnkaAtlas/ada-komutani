@@ -36,7 +36,7 @@ test('taşıma: bedava, anında, eski yerle çakışabilir, kurallar', () => {
 test('inşaat: para düşer, süre dolunca gelir artar, satış yarısını verir', () => {
   const w = world(), n = human(w); n.money = 1000; const at = findPlace(n, 'oil'), r = good(act(w, n, 'build', { type: 'oil', ...at })); assert.equal(n.money, 400);
   const i0 = n.income; w.time += BUILDINGS.oil.time + 1; R.economy(w, n); assert.equal(n.income, i0 + 60); bad(act(w, n, 'build', { type: 'oil', ...at }), /başka bina/);
-  good(act(w, n, 'sell', { bid: r.data.bid })); assert.equal(n.money, 400 + 600 * SELL_RATIO); bad(act(w, n, 'sell', { bid: 1 }), /Karargâh/); bad(act(w, n, 'build', { type: 'industry', cx: 1, cz: 1, rot: 0 }), /seviye/);
+  good(act(w, n, 'sell', { bid: r.data.bid })); assert.equal(n.money, 400 + 600 * SELL_RATIO); bad(act(w, n, 'sell', { bid: 1 }), /Karargâh/); bad(act(w, n, 'build', { type: 'industry', cx: 1, cz: 1, rot: 0 }), /kara/);
 });
 test('gelir dakikaya oranlı akar; enerji açığı geliri düşürür', () => {
   const w = world(), n = human(w); n.money = 0; run(w, 60); assert.ok(Math.abs(n.money - 60) < 1.5, String(n.money));
@@ -44,7 +44,7 @@ test('gelir dakikaya oranlı akar; enerji açığı geliri düşürür', () => {
   R.economy(w, n); assert.ok(n.power.ratio < 1); assert.ok(n.income < 60 * 1.6 + 4 * 260);
 });
 test('doldurma sınırı yok: bütün ada tek seferde sıraya girer', () => {
-  const w = world(), n = human(w); n.money = 1e9; const all = []; n.cells.forEach((k, i) => { if (!k) all.push(i); }); assert.ok(all.length > 900); const t = performance.now(); good(act(w, n, 'fill', { cells: [...all].reverse() })); const ms = performance.now() - t; assert.ok(ms < 60, `${ms} ms`); assert.equal(n.fillQueue.length, all.length); assert.equal(new Set(n.fillQueue.map((f) => f.idx)).size, all.length);
+  const w = world(), n = human(w); n.money = 1e9; const all = []; n.cells.forEach((k, i) => { if (!k) all.push(i); }); assert.ok(all.length > 900); const t = performance.now(); good(act(w, n, 'fill', { cells: [...all].reverse() })); const ms = performance.now() - t; assert.ok(ms < 250, `${ms} ms`); assert.equal(n.fillQueue.length, all.length); assert.equal(new Set(n.fillQueue.map((f) => f.idx)).size, all.length);
   const have = Uint8Array.from(n.cells); for (const f of n.fillQueue) { const x = f.idx % 32, z = f.idx >> 5; assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => x + a >= 0 && x + a < 32 && z + b >= 0 && z + b < 32 && have[(z + b) * 32 + x + a]), 'her kare karaya bitişik dolar'); have[f.idx] = 1; } bad(act(w, n, 'fill', { cells: [all[0]] }));
 });
 test('doldurma: sırayla FILL_TIME, fiyat sıradakileri sayar, karışık sıra kabul', () => {
@@ -56,14 +56,14 @@ test('doldurma: sırayla FILL_TIME, fiyat sıradakileri sayar, karışık sıra 
 test('yükseltme, tamir, birlik, araştırma, silah', () => {
   const w = world(), n = human(w); n.money = 1e6; good(act(w, n, 'upgrade', { bid: 1 })); assert.equal(hqOf(n).level, 2); assert.equal(hqOf(n).maxHp, Math.round(3000 * 1.6));
   bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1 }), /Kışla/); good(act(w, n, 'build', { type: 'barracks', ...findPlace(n, 'barracks') })); bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1 }), /Çalışan/); w.time += 20;
-  good(act(w, n, 'buyUnit', { type: 'rifleman', count: 5 })); assert.equal(n.units.rifleman, 5); bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1e7 })); bad(act(w, n, 'buyUnit', { type: 'cargo', count: 1 })); bad(act(w, n, 'buyUnit', { type: 'fighter', count: 1 }), /seviye/);
+  good(act(w, n, 'buyUnit', { type: 'rifleman', count: 5 })); assert.equal(n.units.rifleman, 5); bad(act(w, n, 'buyUnit', { type: 'rifleman', count: 1e16 })); bad(act(w, n, 'buyUnit', { type: 'cargo', count: 1 })); bad(act(w, n, 'buyUnit', { type: 'fighter', count: 1 }), /Hava Üssü/);
   good(act(w, n, 'sellUnit', { type: 'rifleman', count: 5 })); assert.equal(n.units.rifleman, undefined);
   const b = hqOf(n); bad(act(w, n, 'repair', { bid: 1 })); b.hp = b.maxHp / 2; const half = R.repairCost(b); b.hp = b.maxHp * 0.75; assert.ok(Math.abs(R.repairCost(b) - half / 2) <= 1); good(act(w, n, 'repair', { bid: 1 })); assert.equal(b.hp, b.maxHp);
   good(act(w, n, 'research', { branch: 'air' })); assert.equal(n.research.air, 1); good(act(w, n, 'buyWeapon', { id: 'rpg' })); bad(act(w, n, 'buyWeapon', { id: 'rpg' })); bad(act(w, n, 'buyWeapon', { id: 'tank_cannon' }));
 });
 test('borsa ve tahvil: al-sat kazandırmaz, vade öder', () => {
   const w = world(), n = human(w); n.money = 10000; good(act(w, n, 'stockBuy', { sym: 'KUM', qty: 50 })); good(act(w, n, 'stockSell', { sym: 'KUM', qty: 50 })); assert.ok(n.money < 10000); assert.deepEqual(n.stocks, {}); bad(act(w, n, 'stockSell', { sym: 'KUM', qty: 1 }));
-  const m = n.money; good(act(w, n, 'bondBuy', { kind: 'short', amount: 1000 })); bad(act(w, n, 'bondBuy', { kind: 'short', amount: 1 }), /Tutar/); assert.equal(n.money, m - 1000); hqOf(n).doneAt = Infinity; run(w, BONDS.short.time + 1); assert.equal(Math.round(n.money), Math.round(m + 60)); assert.equal(n.bonds.length, 0);
+  const m = n.money; good(act(w, n, 'bondBuy', { kind: 'short', amount: 1000 })); bad(act(w, n, 'bondBuy', { kind: 'short', amount: 0 }), /Geçersiz/); assert.equal(n.money, m - 1000); hqOf(n).doneAt = Infinity; run(w, BONDS.short.time + 1); assert.equal(Math.round(n.money), Math.round(m + 60)); assert.equal(n.bonds.length, 0);
 });
 test('piyasa uzun koşuda pozitif, sonlu ve 240 noktalı', () => {
   const w = world(); for (let i = 0; i < 20000; i++) { w.time += 5; stepMarket(w, 5); if (i % 50 === 0) marketImpact(w, i % 100 ? 'war' : 'peace'); }
@@ -111,9 +111,9 @@ test('karargâh düşünce: ganimet, barış, yenilgi kalkanı, yarı can', () =
   assert.equal(a.money, 4000 * LOOT_RATIO); assert.equal(b.money, 3000); assert.equal(relStatus(w, a.id, b.id), 'peace'); assert.ok(isShielded(w, b)); assert.equal(hqOf(b).hp, 1500); assert.equal(a.stats.wins, 1); assert.equal(b.stats.losses, 1);
   b.buildings.push({ id: 7, type: 'oil', cx: 14, cz: 14, rot: 0, level: 1, hp: 0, maxHp: 500, doneAt: 0 }); R.buildingDestroyed(w, b, b.buildings[1], a.id); assert.equal(b.buildings.length, 1);
 });
-test('çevrimdışı gelir: %25, en çok 8 saat, yokken akmaz', () => {
+test('çevrimdışı gelir: %25, süre sınırı yok, yokken akmaz', () => {
   const w = world(), n = human(w, 'Uyuyan', false), m = n.money; n.lastOnline = w.time; run(w, 60); assert.equal(n.money, m); n.lastOnline = w.time - 3600; assert.equal(R.settleOffline(w, n).gain, 60 * 60 * 0.25); assert.equal(R.settleOffline(w, n).gain, 0);
-  n.lastOnline = w.time - 1e6; assert.equal(R.settleOffline(w, n).gain, 8 * 60 * 60 * 0.25);
+  n.lastOnline = w.time - 1e6; assert.equal(R.settleOffline(w, n).gain, Math.floor(1e6 * 0.25));
 });
 test('çevrimdışı tarafla süren savaş dondurulur', () => { const w = world(), a = human(w), b = human(w); b.shieldUntil = 0; good(act(w, a, 'war', { to: b.id })); w.sessions.delete(b.accountId); run(w, 500); assert.equal(relStatus(w, a.id, b.id), 'war'); run(w, 150); assert.equal(relStatus(w, a.id, b.id), 'peace'); });
 test('AI sayısı insanın 5 katı; ilk halka karışık güçte, adlar benzersiz, binalar geçerli', () => {

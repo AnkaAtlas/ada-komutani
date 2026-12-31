@@ -9,7 +9,8 @@ const CATS = { all: 'Hepsi', economy: 'Ekonomi', land: 'Kara', sea: 'Deniz', air
 const foot = (w, d) => { const e = h('span', { class: 'foot', title: `${w}x${d} kare`, style: { '--w': w } }); for (let i = 0; i < Math.min(w * d, 36); i++) e.append(h('i')); return e; };
 /** Kurulamıyorsa nedeni */
 export function lockReason(n, me, type) {
-  const d = BUILDINGS[type], have = (n.buildings || []).filter((b) => b.type === type).length; if (hqLevel(n) < d.hq) return { why: `Karargâh seviye ${d.hq} gerekli`, hard: true }; if (have >= d.max) return { why: `En çok ${d.max} adet kurulabilir`, hard: true };
+  const d = BUILDINGS[type], have = (n.buildings || []).filter((b) => b.type === type).length;
+  if (d.max != null && have >= d.max) return { why: `En çok ${d.max} adet kurulabilir`, hard: true };
   if (me.money < d.cost) return { why: `${money(d.cost - me.money)} eksik` }; return null;
 }
 /** Adanın kuş bakışı planı. Dönen görünüm piksel <-> metre çevirisi içindir. extra(c, px): dünya uzayında ek çizim */
@@ -39,7 +40,7 @@ export default {
     }
     function refresh() {
       const n = store.site(), me = store.me; if (!n || !me || !n.buildings) return; bar.paint(); const L = types.filter((t) => cat === 'all' || BUILDINGS[t].cat === cat).sort((a, b) => BUILDINGS[a].hq - BUILDINGS[b].hq || BUILDINGS[a].cost - BUILDINGS[b].cost);
-      sync(list, L, (t) => t, row, (e, t) => { const k = lockReason(n, me, t), have = n.buildings.filter((b) => b.type === t).length; setText(e.r.cnt, `${have}/${BUILDINGS[t].max}`); setText(e.r.why, k?.why || ''); show(e.r.why, !!k); setOff(e.r.b, !!k, k?.why); toggle(e, 'locked', !!k?.hard); });
+      sync(list, L, (t) => t, row, (e, t) => { const k = lockReason(n, me, t), have = n.buildings.filter((b) => b.type === t).length; setText(e.r.cnt, BUILDINGS[t].max != null ? `${have}/${BUILDINGS[t].max}` : `${have} · Sınırsız`); setText(e.r.why, k?.why || ''); show(e.r.why, !!k); setOff(e.r.b, !!k, k?.why); toggle(e, 'locked', !!k?.hard); });
       const q = n.fillQueue || [], c = fillCost(n.landCount + q.length); setText(fillP, q.length ? `${q.length} kare sırada, ${dur(q.at(-1).at - net.time())} sonra biter. Sıradaki kare ${money(c)}.` : `Kare başına ${money(c)}, ${FILL_TIME} sn. Aldıkça pahalanır. İstediğin kadar kare seç; sırayla dolar.`); setOff(fillB, me.money < c, me.money < c ? 'Para yetmiyor' : ''); plan();
     }
     let view = null;

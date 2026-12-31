@@ -11,6 +11,11 @@ export async function api(path, body) {
 export const savedToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
 export function saveToken(t, remember = true) { clearToken(); (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, t); }
 export function clearToken() { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); }
+/** Ters vekil (Nginx/Caddy/Cloudflare) arkasında hem http/ws hem https/wss ile standart (80/443) ve özel portlarda çalışır. */
+export function wsUrl(loc = globalThis.location) {
+  const proto = loc?.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${loc.host}/ws`;
+}
 
 function startLink(on) {
   try { const w = new Worker(new URL('./linkWorker.js', import.meta.url), { type: 'module' }); w.onmessage = (e) => on(e.data); return (c) => w.postMessage(c); } catch { const l = createLink(on); return (c) => l.handle(c); }
@@ -47,6 +52,6 @@ export function createNet() {
     if (m.t === 'kicked') closed = true;
     emit(m.t, m);
   }
-  function open() { link ||= startLink(onLink); link({ k: 'open', g: ++gen, url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws', token }); }
+  function open() { link ||= startLink(onLink); link({ k: 'open', g: ++gen, url: wsUrl(), token }); }
   return net;
 }

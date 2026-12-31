@@ -1,0 +1,31 @@
+[Unit]
+Description=Ada Komutani Oyun Sunucusu
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adakomutani
+Group=adakomutani
+WorkingDirectory=/opt/ada-komutani
+Environment=NODE_ENV=production
+EnvironmentFile=-/opt/ada-komutani/.env
+ExecStart=/usr/bin/node /opt/ada-komutani/server/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+LimitNOFILE=65535
+
+# Güvenlik sıkılaştırması
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/ada-komutani/data
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ada-komutani
+
+[Install]
+WantedBy=multi-user.target

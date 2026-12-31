@@ -1,15 +1,18 @@
 // Stratejik devlet AI'ı: inşa, büyüme, yatırım, diplomasi, savaş, baskın. Aynı act() kapısını kullanır.
+import * as CFG from '../../shared/config.js';
 import {
   BUILDINGS, UNITS, STOCKS, GRID, AI_PERSONALITIES, HQ_UPGRADE, MAX_HQ, MAX_BUILDING_LEVEL, MAX_RESEARCH, buildingUpgradeCost, researchCost, fillCost,
 } from '../../shared/config.js';
 import { canPlace, footprintCells, footprintSize, hqLevel, hqOf, countLand } from '../../shared/terrain.js';
-import { relation, relStatus, isShielded, isOnline, isActive, observed, buildingMaxHp, activeBuilding, islandsOf } from '../world.js';
+import { relation, relStatus, isShielded, isOnline, isActive, observed, buildingMaxHp, activeBuilding, islandsOf, isActiveAI, isEliminatedAI } from '../world.js';
 import { act, addMoney, addScore, buildingDestroyed, nationPower, repairCost, repChange, stockCap, foldName } from '../rules.js';
 import { withStatus, makePeace, banner, warBlock } from '../diplomacy.js';
 
 export const AI_INCOME_MUL = 1;
-const MONEY_CAP = [0, 6000, 16000, 42000, 95000, 150000], LAND_CAP = [0, 62, 115, 200, 300, 400];
-export const aiMoneyCap = (n) => MONEY_CAP[hqLevel(n)];
+const capOf = (v) => (v == null || !Number.isFinite(v) ? Infinity : v);
+const hqCost = (targetLv) => (typeof CFG.hqUpgradeCost === 'function' ? CFG.hqUpgradeCost(targetLv) : HQ_UPGRADE[targetLv]);
+export const aiMoneyCap = () => Infinity;
+const LAND_MAX = GRID * GRID;
 const THINK = 6, HUMAN_WAR_GAP = 15 * 60, MID = (GRID - 1) / 2;
 const rnd = (a, b) => a + Math.random() * (b - a), pick = (l) => l[Math.floor(Math.random() * l.length)];
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -22,7 +25,9 @@ const ADJ = ['Kızıl', 'Kara', 'Ak', 'Gök', 'Altın', 'Gümüş', 'Demir', 'Ba
 const NOUN = ['Kaya', 'Burun', 'Koy', 'Yelken', 'Çapa', 'Dalga', 'Fener', 'Mercan', 'Şahin', 'Yunus', 'Kale', 'Tepe', 'Kum', 'Liman', 'Boğaz', 'Kartal'];
 const FORM = ['Beyliği', 'Birliği', 'Krallığı', 'Hanlığı', 'Cumhuriyeti', 'Adaları'];
 export function aiNationName(world) {
-  const used = new Set([...world.nations.values()].map((n) => foldName(n.name))), free = NAMES.filter((n) => !used.has(foldName(n))); if (free.length) return pick(free);
+  const used = new Set([...world.nations.values()].map((n) => foldName(n.name)));
+  for (const e of world.eliminatedAIs?.values() || []) used.add(foldName(e.name));
+  const free = NAMES.filter((n) => !used.has(foldName(n))); if (free.length) return pick(free);
   for (let i = 0; i < 400; i++) { let s = `${pick(ADJ)} ${pick(NOUN)} ${pick(FORM)}`; if (s.length > 24) s = s.slice(0, s.lastIndexOf(' ')); if (!used.has(foldName(s))) return s; }
   for (let i = 1; ; i++) if (!used.has(foldName(`Ada Devleti ${i}`))) return `Ada Devleti ${i}`;
 }
@@ -78,6 +83,8 @@ export function chooseFill(n, count) {
 
 /** Yeni AI devletini gelişmişlik basamağına göre kurar (0 zayıf, 1 orta, 2 güçlü). */
 export function developAI(world, n, tier) {
+  if (!n || isEliminatedAI(world, n.id)) return;
+  n.mainIslandId = n.id; n.eliminated = false;
   brainOf(n).nextAt = world.time + rnd(1, THINK); n.brain.tier = tier; const grow = (k) => { for (const i of chooseFill(n, k)) n.cells[i] = 1; };
   const hq = hqOf(n); hq.level = tier + 1; hq.maxHp = hq.hp = buildingMaxHp('hq', hq.level);
   if (tier === 2) planAirbase(n);
@@ -101,16 +108,19 @@ const WANT = [
 ];
 export function nextGoal(world, n, st) {
   const p = P(n), lv = hqLevel(n), have = {}; let prod = 0, use = 0;
+  const maxHq = capOf(MAX_HQ), maxBldLv = capOf(MAX_BUILDING_LEVEL), hqLimit = Math.min(maxHq, st.hqCap);
   for (const b of n.buildings) { have[b.type] = (have[b.type] || 0) + 1; const w = BUILDINGS[b.type].power; if (w > 0) prod += w * (1 + 0.6 * (b.level - 1)); else use -= w; }
   let best = null, bs = Infinity, left = 0;
   WANT.forEach(([type, k, hq], i) => {
-    if (hq > lv || (have[type] || 0) >= Math.min(k, BUILDINGS[type].max)) return; const cat = BUILDINGS[type].cat; left++;
+    const bMax = capOf(BUILDINGS[type].max);
+    if (hq > lv || (have[type] || 0) >= Math.min(k, bMax)) return; const cat = BUILDINGS[type].cat; left++;
     const s = i - (cat === 'economy' ? p.economy * 4 : cat === 'defense' ? p.defense * 4 : p.aggression * 4); if (s < bs) { bs = s; best = type; }
   });
-  if (best && prod < use - Math.min(0, BUILDINGS[best].power) && (have.power || 0) < BUILDINGS.power.max) return { type: 'power', cost: BUILDINGS.power.cost };
-  if (best && !(p.economy >= 0.6 && left <= 2 && lv < Math.min(MAX_HQ, st.hqCap))) return { type: best, cost: BUILDINGS[best].cost };
-  if (lv < Math.min(MAX_HQ, st.hqCap)) return { up: hqOf(n), cost: HQ_UPGRADE[lv + 1] };
-  const u = n.buildings.filter((b) => b.type !== 'hq' && b.level < MAX_BUILDING_LEVEL && b.doneAt <= world.time).sort((a, b) => buildingUpgradeCost(a.type, a.level) - buildingUpgradeCost(b.type, b.level))[0];
+  if (best && prod < use - Math.min(0, BUILDINGS[best].power) && (have.power || 0) < capOf(BUILDINGS.power.max)) return { type: 'power', cost: BUILDINGS.power.cost };
+  if (best && !(p.economy >= 0.6 && left <= 2 && lv < hqLimit)) return { type: best, cost: BUILDINGS[best].cost };
+  const nextHqCost = hqCost(lv + 1);
+  if (lv < hqLimit && Number.isFinite(nextHqCost) && hqOf(n)) return { up: hqOf(n), cost: nextHqCost };
+  const u = n.buildings.filter((b) => b.type !== 'hq' && b.level < maxBldLv && b.doneAt <= world.time).sort((a, b) => buildingUpgradeCost(a.type, a.level) - buildingUpgradeCost(b.type, b.level))[0];
   return u ? { up: u, cost: buildingUpgradeCost(u.type, u.level) } : null;
 }
 function buildUp(world, n, st) {
@@ -118,21 +128,22 @@ function buildUp(world, n, st) {
   if (!b.plan && lv >= 3 && !n.buildings.some((x) => x.type === 'airbase')) planAirbase(n); // karargâh 3 olunca yer ayır
   const g = nextGoal(world, n, st); if (!g) return null;
   // Ada görünür biçimde, sürekli azar azar büyür
-  const size = countLand(n.cells); if (!n.fillQueue.length && size < LAND_CAP[lv] * 0.85 && n.money > 700 && Math.random() < 0.1 + p.economy * 0.08) { const c = chooseFill(n, Math.min(4, Math.floor(n.money * 0.3 / fillCost(size)))); if (c.length) act(world, n, 'fill', { cells: c }); }
+  const size = countLand(n.cells); if (!n.fillQueue.length && size < LAND_MAX * 0.85 && n.money > 700 && Math.random() < 0.1 + p.economy * 0.08) { const c = chooseFill(n, Math.min(4, Math.floor(n.money * 0.3 / fillCost(size)))); if (c.length) act(world, n, 'fill', { cells: c }); }
   if (g.up) return n.money >= g.cost ? act(world, n, 'upgrade', { bid: g.up.id }) : null;
   const at = findPlace(n, g.type);
   if (at) { if (n.money < g.cost) return null; const r = act(world, n, 'build', { type: g.type, ...at }); if (r.ok && b.plan?.type === g.type) b.plan = null; return r; }
   if (n.fillQueue.length) return null; // önce sıradaki dolgu bitsin
-  const land = countLand(n.cells); if (land >= LAND_CAP[lv] && !(b.plan?.type === g.type)) return null;
+  const land = countLand(n.cells); if (land >= LAND_MAX && !(b.plan?.type === g.type)) return null;
   const count = Math.min(6, Math.floor(n.money * 0.7 / fillCost(land))); if (count < 2) return null;
   const cells = chooseFill(n, count); return cells.length ? act(world, n, 'fill', { cells }) : null;
 }
 function military(world, n) {
   const p = P(n), lv = hqLevel(n), target = (600 + 1800 * lv ** 1.7) * (0.35 + p.aggression * 0.7 + p.defense * 0.3), atWarNow = withStatus(world, n.id, 'war').length > 0;
   let v = 0; for (const t in n.units) v += UNITS[t].cost * n.units[t]; if (v > target * (atWarNow ? 1.8 : 1)) return;
-  const l = Object.keys(UNITS).filter((t) => { const u = UNITS[t]; return u.from && u.hq <= lv && u.cost <= n.money * 0.6 && activeBuilding(world, n, u.from) && (n.units[t] || 0) < stockCap(world, n, t); });
+  const l = Object.keys(UNITS).filter((t) => { const u = UNITS[t], cap = capOf(stockCap(world, n, t)); return u.from && u.hq <= lv && u.cost <= n.money * 0.6 && activeBuilding(world, n, u.from) && (n.units[t] || 0) < cap; });
   if (!l.length) return; l.sort((a, b) => (n.units[a] || 0) * UNITS[a].cost - (n.units[b] || 0) * UNITS[b].cost); const t = Math.random() < 0.6 ? l[0] : pick(l);
-  act(world, n, 'buyUnit', { type: t, count: Math.max(1, Math.min(4, stockCap(world, n, t) - (n.units[t] || 0), Math.floor(n.money * 0.4 / UNITS[t].cost))) });
+  const cap = capOf(stockCap(world, n, t)), room = Number.isFinite(cap) ? cap - (n.units[t] || 0) : 4;
+  act(world, n, 'buyUnit', { type: t, count: Math.max(1, Math.min(4, room, Math.floor(n.money * 0.4 / UNITS[t].cost))) });
 }
 function invest(world, n) {
   for (const s of Object.keys(n.stocks)) { const h = n.stocks[s], g = world.market.prices[s] * h.qty / h.cost; if (g > 1.08 || g < 0.85 || Math.random() < 0.02) { act(world, n, 'stockSell', { sym: s, qty: h.qty }); return; } }
@@ -160,11 +171,12 @@ function answer(world, n, o, r) {
   return act(world, n, Math.random() < want ? 'accept' : 'reject', { from: o.id });
 }
 function diplomacy(world, n, st) {
+  if (!isActiveAI(world, n)) return;
   const b = brainOf(n), p = P(n); if (world.time < b.dipAt) return; b.dipAt = world.time + rnd(70, 180);
   for (const k in b.mood) if (Math.abs(b.mood[k] *= 0.97) < 0.02) delete b.mood[k];
   const allies = withStatus(world, n.id, 'ally'), wars = withStatus(world, n.id, 'war');
   // İnsanla temas: aynı insana 4 dakikada en çok bir girişim
-  const h = pick([...st.humans.filter((x) => isOnline(world, x) && (Math.hypot(x.x - n.x, x.z - n.z) < 3300 || allies.includes(x.id))), null]);
+  const h = pick([...st.humans.filter((x) => !x.eliminated && isOnline(world, x) && (Math.hypot(x.x - n.x, x.z - n.z) < 3300 || allies.includes(x.id))), null]);
   if (h && !(h.aiTalkAt > world.time)) {
     const s = relStatus(world, n.id, h.id);
     if ((s === 'ally' || (s === 'peace' && n.personality === 'tuccar')) && Math.random() < 0.5) {
@@ -175,18 +187,18 @@ function diplomacy(world, n, st) {
   }
   if (wars.length) return;
   if (Math.random() < p.aggression * 0.35 && tryWar(world, n, st)) return;
-  if (allies.length < 2 && Math.random() < p.loyalty * 0.3) { const o = pick(st.ais); if (o !== n && relStatus(world, n.id, o.id) === 'peace' && allyScore(world, n, o) > 0.3) act(world, n, 'ally', { to: o.id }); }
+  if (allies.length < 2 && Math.random() < p.loyalty * 0.3) { const o = pick(st.ais); if (o && o !== n && isActiveAI(world, o) && relStatus(world, n.id, o.id) === 'peace' && allyScore(world, n, o) > 0.3) act(world, n, 'ally', { to: o.id }); }
   else if (allies.length && Math.random() < 0.03 * (1 - p.loyalty)) act(world, n, 'breakAlly', { to: pick(allies) });
 }
 /** İnsana AI savaşı açılabilir mi: ölçülü olma kuralları */
 export function mayAttackHuman(world, n, h) {
-  if (!isOnline(world, h) || isShielded(world, h) || hqLevel(h) < 2 || (h.aiWarAt || 0) + HUMAN_WAR_GAP > world.time) return false;
-  if (withStatus(world, h.id, 'war').some((i) => world.nations.get(i)?.isAI)) return false;
+  if (!isActiveAI(world, n) || !h || h.eliminated || !isOnline(world, h) || isShielded(world, h) || hqLevel(h) < 2 || (h.aiWarAt || 0) + HUMAN_WAR_GAP > world.time) return false;
+  if (withStatus(world, h.id, 'war').some((i) => isActiveAI(world, world.nations.get(i)))) return false;
   const r = nationPower(n) / (nationPower(h) + 1500); return r > 0.4 && r < 1.8;
 }
 function tryWar(world, n, st) {
-  if (nationPower(n) < 2500 || n.shieldUntil > world.time) return false; const betray = P(n).loyalty < 0.2;
-  const fit = (o) => o !== n && !warBlock(world, n, o) && (relStatus(world, n.id, o.id) !== 'ally' || (betray && Math.random() < 0.3));
+  if (!isActiveAI(world, n) || nationPower(n) < 2500 || n.shieldUntil > world.time) return false; const betray = P(n).loyalty < 0.2;
+  const fit = (o) => o && o !== n && !o.eliminated && (!o.isAI || isActiveAI(world, o)) && !warBlock(world, n, o) && (relStatus(world, n.id, o.id) !== 'ally' || (betray && Math.random() < 0.3));
   const hs = st.humans.filter((h) => mayAttackHuman(world, n, h) && fit(h) && Math.hypot(h.x - n.x, h.z - n.z) < 4600);
   if (hs.length && Math.random() < 0.4) { const h = pick(hs); if (act(world, n, 'war', { to: h.id }).ok) { h.aiWarAt = world.time; world.dirty.add(h.id); return true; } }
   if (st.aiWars >= Math.max(1, Math.ceil(st.ais.length / 20))) return false;
@@ -207,28 +219,32 @@ export function raidForce(n, foe) {
 function loseUnits(n, frac) { for (const t in n.units) { const k = Math.min(n.units[t], Math.floor(n.units[t] * frac + Math.random())); if (k) n.units[t] -= k; if (!n.units[t]) delete n.units[t]; } }
 /** Kimse izlemezken AI-AI çatışması: güç zarı, kayıp, ganimet. */
 export function abstractBattle(world, a, b, tally) {
+  if (!isActiveAI(world, a) || !isActiveAI(world, b)) return;
   const sa = (nationPower(a) + 800) * rnd(0.55, 1.45), sb = (nationPower(b) + 800) * rnd(0.55, 1.45), [w, l] = sa > sb ? [a, b] : [b, a], edge = Math.min(3, Math.max(sa, sb) / Math.min(sa, sb));
   loseUnits(l, Math.min(0.5, 0.14 * edge)); loseUnits(w, 0.09); const loot = Math.floor(Math.max(0, l.money) * 0.06); addMoney(world, l, -loot); addMoney(world, w, loot);
   addScore(world, w, 60); w.stats.kills += 2; l.stats.deaths += 2; world.dirty.add(w.id); world.dirty.add(l.id); tally[w.id] = (tally[w.id] || 0) + edge; tally.n = (tally.n || 0) + 1;
   if (Math.random() < 0.15) { const v = l.buildings.filter((x) => x.type !== 'hq' && isActive(world, x)); if (v.length) buildingDestroyed(world, l, pick(v), w.id); }
   const lead = (tally[w.id] || 0) - (tally[l.id] || 0);
-  if (lead > 4.5 || (tally.n >= 4 && lead > 2)) buildingDestroyed(world, l, hqOf(l), w.id);
+  const hq = hqOf(l);
+  if ((lead > 4.5 || (tally.n >= 4 && lead > 2)) && hq) buildingDestroyed(world, l, hq, w.id);
   else if (tally.n >= 6) makePeace(world, a, b, `${a.name} ile ${b.name} arasındaki savaş sonuçsuz bitti; taraflar ateşkes yaptı.`);
 }
 function wars(world, st) {
   st.aiWars = 0;
   for (const [k, r] of [...world.relations]) {
-    if (r.status !== 'war' && !r.offer) continue; const i = k.indexOf(':'), a = world.nations.get(+k.slice(0, i)), b = world.nations.get(+k.slice(i + 1)); if (!a || !b) continue;
-    if (r.offer) { const from = r.offer.from === a.id ? a : b, to = from === a ? b : a; if (to.isAI && world.time - r.offer.at > 4) answer(world, to, from, r); if (relation(world, a.id, b.id).status !== 'war') continue; }
-    if (a.isAI && b.isAI) st.aiWars++; if (world.time < r.warAt || (!a.isAI && !b.isAI)) { continue; }
+    if (r.status !== 'war' && !r.offer) continue; const i = k.indexOf(':'), a = world.nations.get(+k.slice(0, i)), b = world.nations.get(+k.slice(i + 1));
+    if (!a || !b || a.eliminated || b.eliminated || (a.isAI && !isActiveAI(world, a)) || (b.isAI && !isActiveAI(world, b))) { world.relations.delete(k); world.dirtyRel = true; continue; }
+    if (r.offer) { const from = r.offer.from === a.id ? a : b, to = from === a ? b : a; if (isActiveAI(world, to) && world.time - r.offer.at > 4) answer(world, to, from, r); if (relation(world, a.id, b.id).status !== 'war') continue; }
+    if (isActiveAI(world, a) && isActiveAI(world, b)) st.aiWars++; if (world.time < r.warAt || (!isActiveAI(world, a) && !isActiveAI(world, b))) { continue; }
     const key = k + '@' + r.since; let f = st.fights.get(key); if (!f) st.fights.set(key, f = { at: world.time + rnd(5, 25), tally: {}, seen: 0 }); f.seen = world.time;
     if (world.time < f.at) continue;
     const seen = !a.isAI || !b.isAI || observed(world, a.x, a.z) || observed(world, b.x, b.z);
     if (!seen) { f.at = world.time + rnd(60, 120); abstractBattle(world, a, b, f.tally); continue; }
     const n = !a.isAI ? b : !b.isAI ? a : Math.random() < 0.5 ? a : b, foe = n === a ? b : a; f.at = world.time + rnd(150, 240);
+    if (!isActiveAI(world, n) || foe.eliminated) continue;
     if (isShielded(world, foe) && !islandsOf(world, foe).some((c) => !isShielded(world, c))) continue;
     if (world.time - r.since > 480 && Math.random() < 0.6) { if (foe.isAI) makePeace(world, a, b); else act(world, n, 'peace', { to: foe.id }); continue; }
-    const aims = islandsOf(world, foe).filter((c) => !isShielded(world, c)), aim = aims.length ? pick(aims) : foe; // fethedilmiş adalar da hedeftir
+    const aims = islandsOf(world, foe).filter((c) => !c.eliminated && !isShielded(world, c)), aim = aims.length ? pick(aims) : foe; // fethedilmiş adalar da hedeftir
     const units = raidForce(n, foe), res = units ? act(world, n, 'raid', { to: aim.id, units }) : { ok: false };
     if (res.ok) { if (!foe.isAI) say(world, n, foe, pick(['Filomuz yola çıktı. Teslim ol, komutan!', 'Bu gece adan bizim olacak.', 'Savunmanı görelim bakalım.'])); } else f.at = world.time + 45;
   }
@@ -239,18 +255,26 @@ function wars(world, st) {
 const states = new WeakMap();
 export const resetAI = (world) => states.delete(world);
 export function think(world, n, st) {
+  if (!isActiveAI(world, n)) return;
   const b = brainOf(n); b.nextAt = world.time + THINK * rnd(0.8, 1.3); const p = P(n);
   buildUp(world, n, st); if (Math.random() < 0.25 + p.aggression * 0.3) military(world, n); if (Math.random() < p.economy * 0.12) invest(world, n);
-  if (Math.random() < 0.04) { const br = pick(['land', 'sea', 'air']), l = n.research[br]; if (l < Math.min(MAX_RESEARCH, hqLevel(n)) && n.money > researchCost(l) * 1.4) act(world, n, 'research', { branch: br }); }
+  if (Math.random() < 0.04) { const br = pick(['land', 'sea', 'air']), l = n.research[br], rc = researchCost(l); if (l < Math.min(capOf(MAX_RESEARCH), hqLevel(n)) && Number.isFinite(rc) && n.money > rc * 1.4) act(world, n, 'research', { branch: br }); }
   diplomacy(world, n, st); if (n.reputation < 50 && Math.random() < 0.02) repChange(world, n, 1);
 }
 export function stepNationAI(world, dt) {
-  let st = states.get(world); if (!st) states.set(world, st = { cursor: 0, size: -1, slowAt: 0, warsAt: 0, ais: [], humans: [], fights: new Map(), aiWars: 0, hqCap: 3 });
-  if (st.size !== world.nations.size || world.time >= st.slowAt) {
-    st.size = world.nations.size; st.slowAt = world.time + 10; st.ais = []; st.humans = []; for (const n of world.nations.values()) if (!n.owner) (n.isAI ? st.ais : st.humans).push(n);
-    st.hqCap = 3; for (const h of st.humans) st.hqCap = Math.max(st.hqCap, Math.min(MAX_HQ, hqLevel(h) + 1)); // AI en gelişmiş oyuncunun en çok bir seviye önünde
+  let st = states.get(world); if (!st) states.set(world, st = { cursor: 0, size: -1, elimSize: -1, slowAt: 0, warsAt: 0, ais: [], humans: [], fights: new Map(), aiWars: 0, hqCap: 3 });
+  const elimSize = world.eliminatedAIs?.size || 0;
+  if (st.size !== world.nations.size || st.elimSize !== elimSize || world.time >= st.slowAt) {
+    st.size = world.nations.size; st.elimSize = elimSize; st.slowAt = world.time + 10; st.ais = []; st.humans = [];
+    for (const n of world.nations.values()) {
+      if (n.owner || n.eliminated) continue;
+      if (isActiveAI(world, n)) st.ais.push(n);
+      else if (!n.isAI) st.humans.push(n);
+    }
+    const maxHq = capOf(MAX_HQ);
+    st.hqCap = 3; for (const h of st.humans) st.hqCap = Math.max(st.hqCap, Math.min(maxHq, hqLevel(h) + 1)); // AI en gelişmiş oyuncunun en çok bir seviye önünde
   }
   if (world.time >= st.warsAt) { st.warsAt = world.time + 1; wars(world, st); return; } // ağır taramayı düşünmeyle aynı tike koyma
   let budget = 1 + Math.floor(st.ais.length * dt / THINK);
-  for (let k = 0; k < st.ais.length && budget > 0; k++) { const n = st.ais[st.cursor = (st.cursor + 1) % st.ais.length]; if (world.time >= brainOf(n).nextAt) { think(world, n, st); budget--; } }
+  for (let k = 0; k < st.ais.length && budget > 0; k++) { const n = st.ais[st.cursor = (st.cursor + 1) % st.ais.length]; if (isActiveAI(world, n) && world.time >= brainOf(n).nextAt) { think(world, n, st); budget--; } }
 }

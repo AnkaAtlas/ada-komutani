@@ -31,9 +31,10 @@ export const fillCost = (landCount) => Math.round((90 * (1 + Math.max(0, landCou
 export const BRANCHES = { land: 'Kara', sea: 'Deniz', air: 'Hava' };
 
 // w,d: kare cinsinden taban (rot 0/2 iken x,z ; rot 1/3 iken yer değiştirir). h: metre, çarpışma kutusu.
-// hq: gereken karargâh seviyesi. income: $/dk. power: + üretir, - tüketir. max: adet sınırı.
+// hq: önerilen karargâh seviyesi (sınır kilidi yok). income: $/dk. power: + üretir, - tüketir. max: adet sınırı.
+export const MAX_SAFE_AMOUNT = 1e15;
 export const BUILDINGS = {
-  hq:         { name: 'Karargâh',         desc: 'Devletin kalbi. Seviyesi yeni teknoloji açar; yıkılırsa savaş kaybedilir.', w: 2, d: 2, h: 14, hp: 3000, cost: 0, hq: 0, income: 60, power: 12, max: 1, time: 0, cat: 'core' },
+  hq:         { name: 'Karargâh',         desc: 'Devletin kalbi. Yükselttikçe can, gelir ve enerji artar; yıkılırsa savaş kaybedilir.', w: 2, d: 2, h: 14, hp: 3000, cost: 0, hq: 0, income: 60, power: 12, max: 1, time: 0, cat: 'core' },
   oil:        { name: 'Petrol Kuyusu',    desc: 'Düzenli gelir sağlar.', w: 1, d: 1, h: 12, hp: 500, cost: 600, hq: 1, income: 60, power: -1, max: 12, time: 8, cat: 'economy' },
   power:      { name: 'Enerji Santrali',  desc: 'Binalara enerji verir. Enerji yetmezse gelir ve savunma düşer.', w: 1, d: 1, h: 11, hp: 600, cost: 700, hq: 1, income: 0, power: 14, max: 10, time: 8, cat: 'economy' },
   barracks:   { name: 'Kışla',            desc: 'Piyade eğitir; üssü koruyan garnizon barındırır.', w: 2, d: 1, h: 7, hp: 900, cost: 800, hq: 1, income: 0, power: -1, max: 3, time: 10, cat: 'land' },
@@ -58,23 +59,29 @@ export const BUILDINGS = {
 /** Nükleer santral yıkılınca: yarıçap (m), merkezde binaya ve birliğe hasar */
 export const MELTDOWN = { r: 75, building: 1100, unit: 260 };
 export const BUILDING_TYPES = Object.keys(BUILDINGS);
-export const MAX_BUILDING_LEVEL = 3;
+export const MAX_BUILDING_LEVEL = null;
 export const buildingLevelMul = (level) => 1 + 0.6 * (level - 1); // gelir, enerji üretimi, hp, savunma hasarı
-export const buildingUpgradeCost = (type, level) => Math.round(BUILDINGS[type].cost * 0.9 * level);
+export const buildingUpgradeCost = (type, level) => Math.min(MAX_SAFE_AMOUNT, Math.round(BUILDINGS[type].cost * 0.9 * Math.max(1, level)));
 export const HQ_UPGRADE = { 2: 3000, 3: 10000, 4: 28000, 5: 70000 }; // hedef seviye -> maliyet
-export const MAX_HQ = 5;
+export const hqUpgradeCost = (targetLevel) => {
+  if (HQ_UPGRADE[targetLevel] != null) return HQ_UPGRADE[targetLevel];
+  const exp = Math.max(0, (targetLevel || 2) - 5);
+  const raw = exp > 40 ? MAX_SAFE_AMOUNT : Math.round((70000 * Math.pow(2.2, exp)) / 1000) * 1000;
+  return Math.min(MAX_SAFE_AMOUNT, Math.max(3000, raw));
+};
+export const MAX_HQ = null;
 export const SELL_RATIO = 0.5;
-// Ticaret seferi: yük (en az min, en çok perLevel x karargâh seviyesi), uzaklıkla artan kâr, küçük korsan riski
-export const TRADE = { min: 200, perLevel: 1000, max: 2, risk: 0.04, loss: 0.3 };
+// Ticaret seferi: sınır yok (perLevel/max = null), uzaklıkla artan kâr, küçük korsan riski
+export const TRADE = { min: 1, perLevel: null, max: null, risk: 0.04, loss: 0.3 };
 export const tradeRate = (d, ally) => Math.round((0.08 + Math.min(0.1, d / 50000) + (ally ? 0.04 : 0)) * 1000) / 1000, tradeTime = (d) => Math.round(60 + Math.min(120, d / 50));
-// Fetih: karargâhı bir oyuncu yıkarsa ada onun olur. COLONY_MAX: ana ada dışında en çok ada.
+// Fetih: karargâhı bir oyuncu yıkarsa ada onun olur. COLONY_MAX: null = sınırsız ada.
 // CONQUER_PLAYERS false ise oyuncuların adası alınamaz, yalnız ganimet verilir (yapay zekâ adaları yine alınır).
-export const COLONY_MAX = 8, CONQUER_PLAYERS = true;
-// Cepheye yollanan piyade: devlet başına ve toplam sınır; tecrübeli birlik daha dayanıklı ve isabetlidir (ARMY_AIM: sapma çarpanı)
-export const ARMY_MAX = 12, ARMY_TOTAL = 48, ARMY_HP = 2.8, ARMY_AIM = 0.7;
+export const COLONY_MAX = null, CONQUER_PLAYERS = true;
+// Cepheye yollanan piyade: sınır yok (null = sınırsız); tecrübeli birlik daha dayanıklı ve isabetlidir (ARMY_AIM: sapma çarpanı)
+export const ARMY_MAX = null, ARMY_TOTAL = null, ARMY_HP = 2.8, ARMY_AIM = 0.7;
 export const INFANTRY_SHARE = 0.5; // yapay zekâ piyadenin vurduğu askerden devletine kalan ödül payı
 /** Binaya bugüne dek yatırılan para */
-export const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? HQ_UPGRADE[l + 1] : buildingUpgradeCost(b.type, l); return c; };
+export const invested = (b) => { let c = b.type === 'hq' ? 2000 : BUILDINGS[b.type].cost; for (let l = 1; l < b.level; l++) c += b.type === 'hq' ? hqUpgradeCost(l + 1) : buildingUpgradeCost(b.type, l); return c; };
 
 // Savunma binalarının silahı
 export const DEFENSE = {
@@ -152,9 +159,16 @@ export const DAMAGE_MUL = {
 export const HEADSHOT_MUL = 2.2; // bullet, ayaktan 1.5 m üstü
 export const FLARES = { count: 24, perUse: 3, cooldown: 1.2, life: 4, fool: 0.6 };
 
-// Araştırma: dal başına 0..5 ; seviye başına +%10 hasar ve hp
-export const MAX_RESEARCH = 5;
-export const researchCost = (level) => [2000, 6000, 14000, 30000, 60000][level]; // level: mevcut seviye
+// Araştırma: sınırsız seviye (null = sınır yok); seviye başına +%10 hasar ve hp
+const RESEARCH_COSTS = [2000, 6000, 14000, 30000, 60000];
+export const MAX_RESEARCH = null;
+export const researchCost = (level) => {
+  const l = Math.max(0, Math.floor(level || 0));
+  if (l < RESEARCH_COSTS.length) return RESEARCH_COSTS[l];
+  const exp = l - 4;
+  const raw = exp > 40 ? MAX_SAFE_AMOUNT : Math.round((60000 * Math.pow(2, exp)) / 1000) * 1000;
+  return Math.min(MAX_SAFE_AMOUNT, raw);
+};
 export const researchMul = (level) => 1 + 0.1 * (level || 0);
 
 // Yatırım
@@ -169,11 +183,11 @@ export const STOCKS = {
 export const MARKET_TICK = 5; // sn
 export const MARKET_FEE = 0.005;
 export const BONDS = {
-  short: { name: 'Kısa Vadeli Tahvil', time: 5 * 60, rate: 0.06, min: 500, max: 20000 },
-  mid:   { name: 'Orta Vadeli Tahvil', time: 20 * 60, rate: 0.28, min: 1000, max: 50000 },
-  long:  { name: 'Uzun Vadeli Tahvil', time: 60 * 60, rate: 0.95, min: 2000, max: 100000 },
+  short: { name: 'Kısa Vadeli Tahvil', time: 5 * 60, rate: 0.06, min: 1, max: null },
+  mid:   { name: 'Orta Vadeli Tahvil', time: 20 * 60, rate: 0.28, min: 1, max: null },
+  long:  { name: 'Uzun Vadeli Tahvil', time: 60 * 60, rate: 0.95, min: 1, max: null },
 };
-export const MAX_BONDS = 5;
+export const MAX_BONDS = null;
 
 export const SPY_COST = 2500;
 export const SPY_DURATION = 180;
@@ -202,5 +216,5 @@ export const AI_PERSONALITIES = {
   diplomat:  { name: 'Diplomat',  aggression: 0.1, economy: 0.7, loyalty: 0.95, defense: 0.6 },
 };
 
-/** Ada yöneticileri: step karar aralığı (sn), autoMax en çok $/dk, fillTries aynı bina için arka arkaya doldurma sınırı */
-export const GOV = { step: 6, autoMax: 100000, prioMax: 6, fillTries: 14 };
+/** Ada yöneticileri: step karar aralığı (sn), autoMax/prioMax null = sınırsız, fillTries aynı bina için arka arkaya doldurma koruması */
+export const GOV = { step: 6, autoMax: null, prioMax: null, fillTries: 14 };

@@ -1,7 +1,7 @@
 // Hasar, ölüm, ödül, asist, seri; patlama alanı; bina hasarı.
 import { UNITS, WEAPONS, BUILDINGS, DAMAGE_MUL, RESPAWN_DELAY, INFANTRY_SHARE, MELTDOWN } from '../../shared/config.js';
 import { yawTo } from '../../shared/geom.js';
-import { canDamage, nationAt, relStatus } from '../world.js';
+import { canDamage, nationAt, relStatus, rootOf } from '../world.js';
 import { simOf, removeEnt, stock, queryUnits, emitBoom } from './state.js';
 import { distUnit, distBox, los, natInfo, isFront, buildingAt } from './collide.js';
 import { slotAt } from '../../shared/terrain.js';
@@ -21,7 +21,10 @@ const toP = (world, pid, msg) => { const p = P(world, pid); if (p) p.session.sen
  */
 export function hurt(world, e, raw, src, head = false) {
   if (!e || e.removed || e.hp <= 0 || !(raw > 0) || e.kind !== 'unit') return 0;
-  const now = world.time; if (src) { if (e.protUntil > now || !canDamage(world, src.nationId, e.nationId, e.x, e.z)) return 0; }
+  const now = world.time; if (src) {
+    if (!src.pid && src.nationId && rootOf(world, world.nations.get(src.nationId))?.eliminated) return 0;
+    if (e.protUntil > now || !canDamage(world, src.nationId, e.nationId, e.x, e.z)) return 0;
+  }
   const d = Math.min(raw, e.hp); e.hp -= raw; if (e.hp < 0.01) e.hp = 0; e.hurtAt = now; e.stirAt = now;
   if (src) {
     e.hurtBy = src.owner; const log = e.log || (e.log = []); let r = null;
@@ -52,7 +55,7 @@ export function destroy(world, e, src, why = '') {
     const k = P(world, src.pid);
     if (k) {
       if (value) { reward(world, k, value, `${victim} ${soldier ? 'etkisiz' : 'imha edildi'}`, e); kn.stats.kills = (kn.stats.kills || 0) + 1; deps.event(world, kn, soldier ? 'kill' : 'vehicle'); }
-      k.streak++; if (STREAKS.has(k.streak)) reward(world, k, 25 * Math.min(k.streak, 12), `${k.streak} seri!`, e);
+      k.streak++; if (STREAKS.has(k.streak)) reward(world, k, 25 * k.streak, `${k.streak} seri!`, e);
     } else {
       if (!isFront(e.x, e.z)) deps.addScore(world, kn, value / 20);
       if (src.inf && soldier && value && !kn.isAI) infantryPay(world, S, kn, Math.round(value * INFANTRY_SHARE), victim, isFront(e.x, e.z));
@@ -88,7 +91,9 @@ export function reward(world, p, amount, why, at) {
 
 /** Binaya hasar (çarpanlar uygulanmış). İzin: etkin savaş + kalkansız. */
 export function damageBuilding(world, n, b, dmg, fromNationId, src = null) {
-  if (!b || !n || !(dmg > 0) || b.hp <= 0 || !n.buildings.includes(b)) return 0; const p = buildingAt(n, b); if (!canDamage(world, fromNationId, n.id, p.x, p.z, true)) return 0;
+  if (!b || !n || n.eliminated || !(dmg > 0) || b.hp <= 0 || !n.buildings.includes(b)) return 0;
+  if (fromNationId && !src?.pid && rootOf(world, world.nations.get(fromNationId))?.eliminated) return 0;
+  const p = buildingAt(n, b); if (!canDamage(world, fromNationId, n.id, p.x, p.z, true)) return 0;
   const d = Math.min(dmg, b.hp); b.hp -= dmg; world.dirty.add(n.id); (world.raidedAt ||= new Map()).set(n.id, world.time);
   if (src?.pid) toP(world, src.pid, { t: 'hitmark', kill: b.hp <= 0, head: false, type: b.type });
   if (b.hp > 0.01) { world.out.nation(n); return d; }

@@ -44,7 +44,7 @@ function target(world, e) {
   return false;
 }
 function stepMissile(world, S, e, dt) {
-  const w = e.w; if (e.t > e.life || e.y > 9000) { emitBoom(world, e.x, e.y, e.z, 3, 'air'); return removeEnt(world, e); }
+  const w = e.w; if (e.t > e.life || e.y > 50000) { emitBoom(world, e.x, e.y, e.z, 3, 'air'); return removeEnt(world, e); }
   const N = 3, h = dt / N; let has = target(world, e); if (e.flare) e.flare.y -= 4 * dt;
   // Flare: her yeni atış için bir kez zar atılır. IR en duyarlı, radar (chaff etkisi) daha az, lazer hiç.
   if (T.u && T.u.flareSeq !== e.seq && e.w.seeker !== 'laser') {

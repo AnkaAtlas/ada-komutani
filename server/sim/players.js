@@ -12,8 +12,8 @@ import { returnRaids, startTrip, beachPoint } from './raids.js';
 import { carry } from './convoy.js';
 import { returnArmies, armiesOf } from './army.js';
 
-export const PROTECT = 3, COMBAT_LOCK = 8, REGEN_DELAY = 6, REGEN = 14, PARK_TIME = 300, LAG_TICKS = 3, MAX_VEHICLES_OUT = 6;
-const WORLD_R = 26000, OWN_FLAGS = F.CROUCH | F.SPRINT | F.SWIM | F.GEAR | F.BURNER | F.CHUTE | F.AIR;
+export const PROTECT = 3, COMBAT_LOCK = 8, REGEN_DELAY = 6, REGEN = 14, PARK_TIME = 300, LAG_TICKS = 3, MAX_VEHICLES_OUT = null;
+const WORLD_R = 100000, OWN_FLAGS = F.CROUCH | F.SPRINT | F.SWIM | F.GEAR | F.BURNER | F.CHUTE | F.AIR;
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e }), fin = Number.isFinite;
 const vec3 = (a) => Array.isArray(a) && a.length === 3 && fin(a[0]) && fin(a[1]) && fin(a[2]);
 export const playerOf = (world, session) => { const p = session && simOf(world).players.get(session.accountId); return p && p.session === session ? p : null; };
@@ -71,7 +71,7 @@ export function handleMove(world, session, m) {
   let [x, y, z] = m.p; const dx = x - e.x, dy = y - e.y, dz = z - e.z;
   // Askerin düşüşü bütçeden sayılmaz ama sınırlıdır
   const cost = foot ? Math.hypot(dx, dz) + Math.max(0, dy) * 0.6 : Math.hypot(dx, dy, dz), fallBad = foot && dy < -(8 + 75 * Math.max(el, 0.1));
-  if (cost > p.budget || fallBad || x * x + z * z > WORLD_R * WORLD_R || y > 7000 || y < -30) return correct(world, p, e);
+  if (cost > p.budget || fallBad || x * x + z * z > WORLD_R * WORLD_R || y > 50000 || y < -30) return correct(world, p, e);
   // Zemin, bina, siper
   const g = groundY(world, x, z);
   if (foot) {
@@ -208,7 +208,7 @@ export function spawnVehicle(world, n, p, type) {
     if (u.cls === 'soldier' || Math.abs(u.y - at.y) > 12 || Math.hypot(u.x - at.x, u.z - at.z) > Math.max(u.hl, u.hw) + R + PAD[UNITS[type].cls]) continue;
     if (u.role === 'parked' && !u.driver && u.owner === n.id) toStock(world, u); else if (u.role === 'garrison' && (u.owner === n.id || u.owner === isl.id)) removeEnt(world, u); else return err('Çıkış noktası dolu: aracı çek');
   }
-  const mine = S.units.filter((u) => u.owner === n.id && u.role === 'parked').sort((a, c) => a.parkedAt - c.parkedAt); while (mine.length >= MAX_VEHICLES_OUT) toStock(world, mine.shift());
+  if (MAX_VEHICLES_OUT != null) { const mine = S.units.filter((u) => u.owner === n.id && u.role === 'parked').sort((a, c) => a.parkedAt - c.parkedAt); while (mine.length >= MAX_VEHICLES_OUT) toStock(world, mine.shift()); }
   if (!((n.units[type] || 0) >= 1)) return err(`Stokta ${UNITS[type].name} yok`); stock(world, n, type, -1);
   const v = addEnt(world, type, n.id, at.x, at.y, at.z, at.yaw, { role: 'player' }); if (v.cls === 'plane') v.flags |= F.GEAR; v.protUntil = world.time + PROTECT; board(world, p, v); return ok({ id: v.id });
 }

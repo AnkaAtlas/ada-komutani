@@ -1,7 +1,7 @@
 // Borsa ve tahvil. Fiyat: adil değere dönen rastgele yürüyüş + sönen olay şoku.
 import { STOCKS, MARKET_TICK, MARKET_FEE, BONDS, MAX_BONDS } from '../shared/config.js';
 
-const HIST = 240, SYMS = Object.keys(STOCKS), MAX_HOLD = 20000;
+const HIST = 240, SYMS = Object.keys(STOCKS), MAX_HOLD = null;
 const r2 = (v) => Math.round(v * 100) / 100;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
@@ -62,19 +62,20 @@ export function stepMarket(world, dt) {
 // ---------- İşlemler. qty/amount çağırandan önce doğrulanmış tam sayıdır ----------
 export function stockBuy(world, n, sym, qty) {
   const p = world.market.prices[sym], total = Math.ceil(p * qty * (1 + MARKET_FEE)), own = n.stocks[sym] || { qty: 0, cost: 0 };
-  if (own.qty + qty > MAX_HOLD) return err(`Bir hisseden en çok ${MAX_HOLD} adet tutulabilir`);
+  if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(own.qty + qty)) return err('Geçersiz miktar');
+  if (MAX_HOLD != null && own.qty + qty > MAX_HOLD) return err(`Bir hisseden en çok ${MAX_HOLD} adet tutulabilir`);
   if (n.money < total) return err(`Yetersiz bakiye: ${total} $ gerekli`);
   n.money -= total; n.stocks[sym] = { qty: own.qty + qty, cost: own.cost + total }; return ok({ price: p, total });
 }
 export function stockSell(world, n, sym, qty) {
   const own = n.stocks[sym], p = world.market.prices[sym]; if (!own || own.qty < qty) return err('Elinde bu kadar hisse yok');
   const total = Math.floor(p * qty * (1 - MARKET_FEE)), basis = own.cost * qty / own.qty;
-  n.money += total; if (own.qty === qty) delete n.stocks[sym]; else n.stocks[sym] = { qty: own.qty - qty, cost: own.cost - basis };
+  n.money = Math.min(Number.MAX_SAFE_INTEGER, n.money + total); if (own.qty === qty) delete n.stocks[sym]; else n.stocks[sym] = { qty: own.qty - qty, cost: own.cost - basis };
   return ok({ price: p, total, profit: Math.round(total - basis) });
 }
 export function bondBuy(world, n, kind, amount) {
-  const b = BONDS[kind]; if (n.bonds.length >= MAX_BONDS) return err(`Aynı anda en çok ${MAX_BONDS} tahvil tutulabilir`);
-  if (amount < b.min || amount > b.max) return err(`Tutar ${b.min} - ${b.max} $ arasında olmalı`);
+  const b = BONDS[kind]; if (MAX_BONDS != null && n.bonds.length >= MAX_BONDS) return err(`Aynı anda en çok ${MAX_BONDS} tahvil tutulabilir`);
+  if ((b.min != null && amount < b.min) || (b.max != null && amount > b.max)) return err(b.max != null ? `Tutar ${b.min} - ${b.max} $ arasında olmalı` : `Tutar en az ${b.min} $ olmalı`);
   if (n.money < amount) return err('Yetersiz bakiye');
   n.money -= amount; const bond = { id: n.nextId++, kind, amount, at: world.time + b.time }; n.bonds.push(bond); return ok({ bond });
 }
@@ -82,5 +83,5 @@ export function bondBuy(world, n, kind, amount) {
 export function payBonds(world, n) {
   let paid = 0; if (!n.bonds.length) return 0;
   n.bonds = n.bonds.filter((b) => { if (b.at > world.time) return true; paid += Math.round(b.amount * (1 + BONDS[b.kind].rate)); return false; });
-  n.money += paid; return paid;
+  n.money = Math.min(Number.MAX_SAFE_INTEGER, n.money + paid); return paid;
 }

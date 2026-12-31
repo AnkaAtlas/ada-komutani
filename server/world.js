@@ -32,10 +32,13 @@ export function createWorld() {
     /** @type {Map<number,Session>} */ sessions: new Map(),
     /** "a:b" (a<b) -> {status:'peace'|'enemy'|'ally'|'war', since, warAt, by, offer:{type:'ally'|'peace', from, at}|null} */
     relations: new Map(),
+    /** Kalıcı olarak elenmiş yapay zekâ devletleri: id -> {id, name, mainIslandId, slot, eliminatedAt, eliminatedBy} */
+    eliminatedAIs: new Map(),
     market: { prices: {}, history: {} },
     weather: { type: 'clear', wind: [3, 1], until: 0 }, // clear | cloudy | rain | storm
     dirty: new Set(), // kaydedilecek devlet id'leri
     dirtyRel: false,
+    dirtyEliminated: false,
     // Aşağıdakileri server/net.js doldurur; testlerde boş kalabilir.
     out: { all() {}, to() {}, near() {}, news() {}, nation() {}, me() {} },
     // out.all(msg) ; out.to(accountId,msg) ; out.near(x,z,r,msg) ; out.news(text, kind, nationIds)
@@ -57,12 +60,83 @@ export const relStatus = (world, a, b) => { a = rootId(world, a); b = rootId(wor
 export const atWar = (world, a, b) => { a = rootId(world, a); b = rootId(world, b); if (a === b) return false; const r = relation(world, a, b); return r.status === 'war' && world.time >= r.warAt; };
 export const nationAtSlot = (world, slot) => world.nations.get(world.slots.get(slot));
 export const nationAt = (world, x, z) => { const s = slotAt(x, z); const n = s < 0 ? null : nationAtSlot(world, s); return n && inTerritory(n, x, z) ? n : null; };
-export const isOnline = (world, n0) => { const nation = rootOf(world, n0); return nation.isAI || (nation.accountId != null && world.sessions.has(nation.accountId)); };
-export const isShielded = (world, nation) => nation.shieldUntil > world.time || (!!nation.owner && rootOf(world, nation).shieldUntil > world.time) || !isOnline(world, nation);
+export const isMainIsland = (n) => !!n && !n.owner && (n.mainIslandId == null || n.mainIslandId === n.id);
+export const isEliminatedNation = (n) => !!n?.eliminated;
+export const isEliminatedAI = (world, nOrId) => {
+  if (nOrId == null) return false;
+  if (typeof nOrId === 'object') return !!nOrId.eliminated || !!world?.eliminatedAIs?.has(nOrId.id);
+  return !!world?.eliminatedAIs?.has(nOrId) || !!world?.nations?.get(nOrId)?.eliminated;
+};
+export const isActiveAI = (world, n) => !!n && !!n.isAI && !n.owner && !n.eliminated && !world?.eliminatedAIs?.has(n.id);
+
+/**
+ * Yapay zekâ devletini kalıcı olarak eler.
+ * Ana ada ele geçirildiyse (conquered=true) ada insanın kolonisi olarak sürer ama AI devlet kalıcı olarak elenir.
+ * Ana ada insan fethi olmadan yıkıldıysa (conquered=false) ada etkisizleştirilir ve AI bütünüyle durdurulur.
+ */
+export function eliminateAI(world, n, by = null, { conquered = false } = {}) {
+  if (!n) return false;
+  const byId = typeof by === 'number' ? by : (by?.id || 0);
+  const mainIslandId = n.mainIslandId ?? n.originMainIslandId ?? n.id;
+  world.eliminatedAIs ||= new Map();
+  world.eliminatedAIs.set(n.id, {
+    id: n.id,
+    name: n.name,
+    mainIslandId,
+    slot: n.slot,
+    eliminatedAt: world.time,
+    eliminatedBy: byId,
+  });
+  world.dirtyEliminated = true;
+  // Aktif baskınları, garnizonları ve AI birliklerini hemen temizle (isAI=false yapılmadan önce!)
+  world.simApi?.islandLost?.(world, n.id);
+  // Tüm diplomatik ilişkileri sil ve barışa sıfırla
+  for (const [k, r] of [...world.relations]) {
+    const [p, q] = k.split(':').map(Number);
+    if (p !== n.id && q !== n.id) continue;
+    world.relations.delete(k);
+    world.dirtyRel = true;
+    world.out.all({ t: 'rel', k, r: { ...r, status: 'peace', warAt: 0, by: 0, offer: null } });
+  }
+  // Elenen AI'nin elindeki ikincil adaları etkisizleştir (asla dirilemez)
+  for (const c of world.nations.values()) {
+    if (c.owner !== n.id) continue;
+    world.simApi?.islandLost?.(world, c.id);
+    Object.assign(c, {
+      owner: 0, isAI: false, wasAI: true, eliminated: true, eliminatedAt: world.time, eliminatedBy: byId,
+      personality: null, brain: undefined, gov: undefined, money: 0, income: 0,
+      power: { prod: 0, use: 0, ratio: 1 }, units: {}, buildings: [], fillQueue: [],
+      stocks: {}, bonds: [], intel: {}, shieldUntil: 0,
+    });
+    world.dirty.add(c.id);
+    world.out.nation(c);
+  }
+  if (conquered) {
+    n.wasAI = true;
+    n.mainIslandId = mainIslandId;
+    n.originMainIslandId = mainIslandId;
+  } else {
+    Object.assign(n, {
+      owner: 0, isAI: false, wasAI: true, eliminated: true, eliminatedAt: world.time, eliminatedBy: byId,
+      mainIslandId, originMainIslandId: mainIslandId, personality: null, brain: undefined, gov: undefined,
+      money: 0, income: 0, power: { prod: 0, use: 0, ratio: 1 }, units: {}, buildings: [], fillQueue: [],
+      stocks: {}, bonds: [], intel: {}, shieldUntil: 0,
+    });
+    world.dirty.add(n.id);
+    world.out.nation(n);
+    world.out.nationNow?.(n);
+  }
+  return true;
+}
+
+export const isOnline = (world, n0) => { const nation = rootOf(world, n0); if (!nation || nation.eliminated) return false; return isActiveAI(world, nation) || (nation.accountId != null && world.sessions.has(nation.accountId)); };
+export const isShielded = (world, nation) => !nation || !!nation.eliminated || nation.shieldUntil > world.time || (!!nation.owner && rootOf(world, nation).shieldUntil > world.time) || !isOnline(world, nation);
 
 /** Hasar izni. Binalar yalnız etkin savaşta ve kalkansızken; birlikler cephede müttefik olmayan herkese, dışarıda düşman/savaşa ve müttefikin adasında onun düşmanına açık. */
 export function canDamage(world, from, to, x, z, isBuilding = false) {
   if (from === to) return false;
+  const fn = rootOf(world, world.nations.get(from)), tn = rootOf(world, world.nations.get(to));
+  if (fn?.eliminated || tn?.eliminated) return false;
   const st = relStatus(world, from, to); if (st === 'self') return false;
   if (isBuilding) { const n = world.nations.get(to); return atWar(world, from, to) && !!n && !isShielded(world, n); }
   if (inFrontZone(x, z)) return st !== 'ally';

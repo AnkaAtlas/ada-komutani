@@ -127,16 +127,17 @@ export function createTerrain(scene, tex, occ) {
     if (g) { const b = g.boundingBox, c = [I.x + (b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, I.z + (b.min.z + b.max.z) / 2, (b.max.x - b.min.x) / 2, (b.max.y - b.min.y) / 2 + 0.3, (b.max.z - b.min.z) / 2]; if (I.nodes[i]) occ.set(I.nodes[i], ...c); else I.nodes[i] = occ.add({ x: c[0], y: c[1], z: c[2], hx: c[3], hy: c[4], hz: c[5], flat: true }); } else if (I.nodes[i]) { occ.remove(I.nodes[i]); I.nodes[i] = null; } }
 
   // ---- kum dolgusu: yükselen tümsekler ve sıradaki kare işaretleri ----
+  const MOUND_CAP = GRID * GRID, MARK_CAP = GRID * GRID * 4;
   const mg = (() => { const s = 14, R = 14, g = new THREE.PlaneGeometry(R * 2, R * 2, s, s).rotateX(-Math.PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const d = Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))), t = Math.min(1, Math.max(0, (R - d) / 5)); p.setY(i, t * t * (3 - 2 * t)); } g.computeVertexNormals(); return g; })();
-  const mounds = new THREE.InstancedMesh(mg, mat, 64); mounds.frustumCulled = false; mounds.count = 0; mounds.matrixAutoUpdate = false; mounds.receiveShadow = true; mounds.name = 'dolgu'; group.add(mounds);
-  const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(18.6, 18.6).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: G.uTime }, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vUv; uniform float uTime; void main(){ vec2 e=.5-abs(vUv-.5); float b=1.-smoothstep(.02,.035,min(e.x,e.y)); float q=step(.5,fract((vUv.x+vUv.y)*6.-uTime*.5)); gl_FragColor=vec4(1.,.78,.25,b*q*.8+.05); }' }), GRID * GRID);
+  const mounds = new THREE.InstancedMesh(mg, mat, MOUND_CAP); mounds.frustumCulled = false; mounds.count = 0; mounds.matrixAutoUpdate = false; mounds.receiveShadow = true; mounds.name = 'dolgu'; group.add(mounds);
+  const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(18.6, 18.6).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: G.uTime }, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vUv; uniform float uTime; void main(){ vec2 e=.5-abs(vUv-.5); float b=1.-smoothstep(.02,.035,min(e.x,e.y)); float q=step(.5,fract((vUv.x+vUv.y)*6.-uTime*.5)); gl_FragColor=vec4(1.,.78,.25,b*q*.8+.05); }' }), MARK_CAP);
   marks.frustumCulled = false; marks.count = 0; marks.renderOrder = 5; marks.matrixAutoUpdate = false; group.add(marks); const mtx = new THREE.Matrix4();
   function updateFills(time, cam, fx, dt) {
     let k = 0, m = 0;
     for (const I of islands.values()) { if (!I.fills.length || (I.x - cam.x) ** 2 + (I.z - cam.z) ** 2 > 4e6) continue;
       for (const f of I.fills) { if (I.cells[f.idx]) continue; const x = I.x - HALF + (f.idx % GRID + 0.5) * CELL, z = I.z - HALF + (((f.idx / GRID) | 0) + 0.5) * CELL, p = 1 - (f.at - time) / FILL_TIME;
-        if (p > 0 && k < 64) { const t = Math.pow(Math.min(1, p), 0.55); mtx.makeScale(1, (LAND_Y - SEABED_Y) * t, 1).setPosition(x, SEABED_Y, z); mounds.setMatrixAt(k++, mtx); fx?.fillSpray(x, SEABED_Y + (LAND_Y - SEABED_Y) * t, z, I.x, I.z, dt); }
-        else if (p <= 0 && m < GRID * GRID) { mtx.makeTranslation(x, 0.9, z); marks.setMatrixAt(m++, mtx); } } }
+        if (p > 0 && k < MOUND_CAP) { const t = Math.pow(Math.min(1, p), 0.55); mtx.makeScale(1, (LAND_Y - SEABED_Y) * t, 1).setPosition(x, SEABED_Y, z); mounds.setMatrixAt(k++, mtx); fx?.fillSpray(x, SEABED_Y + (LAND_Y - SEABED_Y) * t, z, I.x, I.z, dt); }
+        else if (p <= 0 && m < MARK_CAP) { mtx.makeTranslation(x, 0.9, z); marks.setMatrixAt(m++, mtx); } } }
     mounds.count = k; marks.count = m; mounds.visible = k > 0; marks.visible = m > 0; if (k) mounds.instanceMatrix.needsUpdate = true; if (m) marks.instanceMatrix.needsUpdate = true;
   }
 

@@ -30,7 +30,7 @@ export function createBuild({ engine, net, store, ui, audio, input, cam }) {
   async function place() {
     if (B.busy || !B.info?.ok) { if (B.info?.err) { ui.notify(B.info.err, 'bad'); } return; } const t = B.type, at = { cx: B.cx, cz: B.cz, rot: B.rot }, bid = B.move; B.busy = true; const r = await net.act(bid ? 'move' : 'build', { ...(bid ? { bid } : { type: t }), ...at, ...store.siteArg() }); B.busy = false;
     if (bid && r.ok) { audio.play('build'); ui.notify(`${BUILDINGS[t].name} yeni yerine taşındı`, 'good'); if (B.move === bid) B.cancel(); return; }
-    if (!r.ok) return ui.notify(r.err || 'Kurulamadı', 'bad'); audio.play('build'); ui.notify(`${BUILDINGS[t].name} inşaatı başladı`, 'good'); const n = me(); if (n.buildings.filter((b) => b.type === t).length >= BUILDINGS[t].max) B.cancel();
+    if (!r.ok) return ui.notify(r.err || 'Kurulamadı', 'bad'); audio.play('build'); ui.notify(`${BUILDINGS[t].name} inşaatı başladı`, 'good'); const n = me(); if (BUILDINGS[t].max != null && n.buildings.filter((b) => b.type === t).length >= BUILDINGS[t].max) B.cancel();
   }
   B.commitFill = async () => {
     if (B.mode !== 'fill' || !B.sel.size || B.busy) return; if (!B.info.ok) return ui.notify(B.info.err, 'bad'); B.busy = true; const cells = [...B.sel], r = await net.act('fill', { cells, ...store.siteArg() }); B.busy = false;

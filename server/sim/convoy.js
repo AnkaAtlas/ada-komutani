@@ -3,10 +3,10 @@ import { addEnt, removeEnt, placeEnt, gridMove, setYPR, rot, V, F, rnd, simOf } 
 import { groundY, natInfo } from './collide.js';
 import { initVehicle, shipRoute } from './ai.js';
 
-export const DECK_MAX = 18, HIRED_MAX = 3;
+export const DECK_MAX = null, HIRED_MAX = null;
 const HOLD = 14, SLOTS = { rifleman: 1, jeep: 3, apc: 5, tank: 6 }, LAND = ['rifleman', 'jeep', 'apc', 'tank'];
 /** Güvertedeki yer (gemi uzayı): üç sıra */
-const slot = (i) => [((i % 3) - 1) * 1.7, 0.62, -9.6 + Math.floor(i / 3) * 2.1];
+const slot = (i) => { const k = i % 18; return [((k % 3) - 1) * 1.7, 0.62, -9.6 + Math.floor(k / 3) * 2.1]; };
 export const landCount = (u) => LAND.reduce((s, t) => s + (u[t] || 0), 0);
 
 // ---------- Rota ----------
@@ -23,8 +23,8 @@ export function pathAt(path, s) { const p = path.p; s = Math.max(0, Math.min(pat
 /** Kara birliklerini gemi ambarına paylaştırır */
 function fill(left, cap = HOLD) { const h = {}; for (const t of ['tank', 'apc', 'jeep', 'rifleman']) while (left[t] > 0 && cap >= SLOTS[t]) { left[t]--; cap -= SLOTS[t]; h[t] = (h[t] || 0) + 1; } return h; }
 export function convoyUp(world, r, from) {
-  const u = r.units, left = { ...u }, land = landCount(u), list = [], hired = !(u.landing > 0) && land > 0, L = hired ? Math.min(HIRED_MAX, Math.ceil(land / HOLD)) : Math.min(3, u.landing || 0); r.conv = [];
-  for (let i = 0; i < L; i++) list.push('landing'); for (let i = 0; i < Math.min(2, u.destroyer || 0); i++) list.push('destroyer'); for (let i = 0; i < Math.min(2, u.patrol || 0); i++) list.push('patrol'); for (let i = 0; i < Math.min(2, u.heli || 0); i++) list.push('heli');
+  const u = r.units, left = { ...u }, land = landCount(u), list = [], hired = !(u.landing > 0) && land > 0, needL = Math.ceil(land / HOLD), L = hired ? (HIRED_MAX != null ? Math.min(HIRED_MAX, needL) : needL) : (u.landing || 0); r.conv = [];
+  for (let i = 0; i < L; i++) list.push('landing'); for (let i = 0; i < (u.destroyer || 0); i++) list.push('destroyer'); for (let i = 0; i < (u.patrol || 0); i++) list.push('patrol'); for (let i = 0; i < (u.heli || 0); i++) list.push('heli');
   let k = 0; for (const t of list) { const i = k++, side = i ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) : 0, e = addEnt(world, t, from.id, r.x, t === 'heli' ? 55 : 0, r.z, 0, { role: 'raid', ref: r, hired: hired && t === 'landing' }); initVehicle(e, { spd: 0 }); if (t === 'landing') e.ai.hold = fill(left); e.flags |= F.DRIVEN | (t === 'heli' ? F.AIR : 0); r.conv.push({ e, off: side * (t === 'destroyer' ? 150 : 55), back: t === 'destroyer' ? 90 : Math.abs(side) * 30, yaw: null }); }
   stepConvoy(world, r, 0);
 }
@@ -44,7 +44,7 @@ export function stepDecks(world) {
   const S = simOf(world), D = S.decks || (S.decks = new Map());
   for (const r of S.raids) for (const e of r.conv ? r.conv.map((c) => c.e) : r.ents) if (e.type === 'landing' && !e.removed && e.ai?.hold && !D.has(e)) D.set(e, []);
   for (const [ship, men] of D) {
-    const want = ship.removed || !ship.ai?.hold ? 0 : Math.min(DECK_MAX, ship.ai.hold.rifleman || 0); while (men.length > want) removeEnt(world, men.pop()); if (ship.removed || !ship.ai?.hold) { D.delete(ship); continue; }
+    const want = ship.removed || !ship.ai?.hold ? 0 : (DECK_MAX != null ? Math.min(DECK_MAX, ship.ai.hold.rifleman || 0) : (ship.ai.hold.rifleman || 0)); while (men.length > want) removeEnt(world, men.pop()); if (ship.removed || !ship.ai?.hold) { D.delete(ship); continue; }
     while (men.length < want) men.push(addEnt(world, 'rifleman', ship.nationId, ship.x, 1, ship.z, 0, { role: 'deck', protUntil: 1e18, face: rnd(-0.5, 0.5) })); for (let i = 0; i < men.length; i++) seat(world, S, men[i], ship, i, men[i].face);
   }
 }

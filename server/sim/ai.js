@@ -1,8 +1,8 @@
 // Birlik AI'ı: asker, kara aracı, gemi, uçak, helikopter. Strateji değil, savaş alanı davranışı.
 import { UNITS, WEAPONS, DAMAGE_MUL, FRONT_RADIUS, BUILDINGS } from '../../shared/config.js';
 import { wrapPi, clamp } from '../../shared/geom.js';
-import { canDamage, isActive } from '../world.js';
-import { simOf, queryUnits, gridMove, setYPR, yawOf, setFlag, branchMul, rnd, gauss, rot, V, F } from './state.js';
+import { canDamage, isActive, rootOf } from '../world.js';
+import { simOf, queryUnits, gridMove, setYPR, yawOf, setFlag, branchMul, rnd, gauss, rot, V, F, removeEnt } from './state.js';
 import { groundY, los, pushOut, boxesAt, segB, natInfo, isFront, FBOX, buildingAt, insideBox } from './collide.js';
 import { fireProj } from './projectiles.js';
 import { WEAPON_INDEX } from '../../shared/protocol.js';
@@ -249,7 +249,14 @@ export function notifyLock(world, victim, by, state) {
 }
 export function stepLocks(world) { for (const p of simOf(world).players.values()) if (p.lock && p.lock.until < world.time) { p.session.send({ t: 'lock', by: p.lock.by, state: 'none' }); p.lock = null; } }
 
-export function stepUnitAI(world, e, dt) { switch (e.cls) { case 'soldier': return stepSoldier(world, e, dt); case 'land': return stepLand(world, e, dt); case 'sea': return stepShip(world, e, dt); case 'plane': return stepPlane(world, e, dt); case 'heli': return stepHeli(world, e, dt); } }
+export function stepUnitAI(world, e, dt) {
+  if (!e || e.removed) return;
+  if (e.nationId && !e.pid) {
+    const n = world.nations.get(e.nationId), root = rootOf(world, n);
+    if (!n || n.eliminated || root?.eliminated) { removeEnt(world, e); return; }
+  }
+  switch (e.cls) { case 'soldier': return stepSoldier(world, e, dt); case 'land': return stepLand(world, e, dt); case 'sea': return stepShip(world, e, dt); case 'plane': return stepPlane(world, e, dt); case 'heli': return stepHeli(world, e, dt); }
+}
 /** Bina hedefi: yakındaki savunma, sonra rastgele bina, en son karargâh */
 export function chooseBuilding(world, n, x, z, hqBias = 0.15) {
   let best = null, bs = 1e18; for (const b of n.buildings) { if (b.hp <= 0) continue; const p = buildingAt(n, b), d = Math.hypot(p.x - x, p.z - z), c = BUILDINGS[b.type].cat, s = d * rnd(0.6, 1.4) + (c === 'defense' && isActive(world, b) ? -140 : 0) + (b.type === 'hq' ? 250 * (1 - hqBias * 4) : 0); if (s < bs) { bs = s; best = b; } } return best;

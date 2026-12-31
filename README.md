@@ -25,7 +25,7 @@ seviye 1 kara, 2 deniz ve hava savunma, 3 helikopter, savaş uçağı ve muhrip,
 
 Uçak: W ile gaz, Shift ile art yakıcı, yaklaşık 220 km/sa'i geçince fareyi yukarı çek.
 Binaların yerini değiştirmek için: Tablet > **Düzenleme**. Binayı planda sürükle, R ile döndür. Ücretsizdir ve hemen olur.
-Fetih: savaştığın devletin karargâhını yıkarsan adası binalarıyla senin olur ve geliri sana akar (en çok 8 ada). Hangi adanı yöneteceğini Üs ya da İnşaat ekranından seçersin. Adasını kaybeden oyuncu parası ve birlikleriyle yeni bir küçük adada sürdürür; bunu kapatmak için `shared/config.js` içinde `CONQUER_PLAYERS = false`.
+Fetih: savaştığın devletin karargâhını yıkarsan adası binalarıyla senin olur ve geliri sana akar (ada sınırı yoktur). Hangi adanı yöneteceğini Üs ya da İnşaat ekranından seçersin. Adasını kaybeden oyuncu parası ve birlikleriyle yeni bir küçük adada sürdürür; bunu kapatmak için `shared/config.js` içinde `CONQUER_PLAYERS = false`.
 Filo: Tablet > Ordu > Baskın ekranından piyadeyle birlikte savaş gemisi ve uçak gönder. Yoldayken **İzle** ile gemideki askerlerini gör ya da **Gemiye bin** ile onlarla karaya çık. Çıkarma gemin varsa haritada bir ada seçip **Gemiyle git**.
 Yöneticiler: ele geçirdiğin adaya Tablet > **Yöneticiler** ekranından yönetici ata. Kasasına para gönder ya da dakikalık ödeme bağla, önce hangi binaları kuracağını sırayla seç. Yönetici yalnız kendi kasasını harcar; hasarı onarır, kurar, yükseltir, denizi doldurur.
 İşaretler: **N** baktığın yeri işaretler, haritada sağ tık da aynı işi yapar. İşaret mini haritada, pusulada ve sahada görünür; müttefiklerin iki dakika görür (Ayarlar'dan kapatılır).
@@ -39,6 +39,21 @@ Tuşların tamamı tabletten değiştirilebilir (Ayarlar > Tuşlar).
 
 ## Kayıtlar
 Hesaplar ve devletler `data/ada.db` içindedir. Yedek almak için sunucuyu kapatıp `data` klasörünü kopyala. **Bu klasörü silersen hesaplar gider.**
+
+## VDS Sunucuda Çalıştırma
+Linux ve Windows VDS üzerinde sürekli çalıştırmak için üretim dosyaları hazırdır:
+- Windows VDS başlatıcı (otomatik yeniden başlatmalı): `vds-baslat.bat` (yeniden derlemek için `vds-baslat.bat --build`)
+- Ortam değişkenleri şablonu: `.env.example` (`HOST`, `PORT`, `DATA_DIR`, `ADMIN_PASSWORD`, `TRUST_PROXY`, `WS_MAX_PAYLOAD`)
+- Sağlık kontrolü ucu: `GET /health`
+- Linux dağıtım dosyaları: `Dockerfile`, `docker-compose.yml`, `deploy/ada-komutani.service` (systemd), `deploy/ecosystem.config.cjs` (PM2), `deploy/nginx.conf`, `deploy/vds-setup.sh`
+- Adım adım Türkçe kurulum (Windows VDS, systemd, PM2, Docker, Nginx + Certbot SSL ve güvenlik duvarı): [`docs/VDS_KURULUM.md`](docs/VDS_KURULUM.md)
+
+Hızlı üretim başlatma:
+```bash
+npm ci
+npm run build
+npm run start:prod
+```
 
 ## Yönetim paneli
 Tablet > **Yönetim**. Şifre, sunucu açılınca komut penceresine yazılır. Tek kullanımlıktır: her girişten sonra ve sunucu her açıldığında yenisi üretilir. Dosyaya kaydedilmez, oyunculara gönderilmez.

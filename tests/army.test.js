@@ -12,11 +12,12 @@ import { mkWorld, mkNation, join, rel, run, quiet, dummy, last, simOf } from './
 const setup = (units = { rifleman: 20 }) => { const w = mkWorld(); w.simApi = core; const a = mkNation(w, 1, 0, { full: true, units, score: 2000 }), b = mkNation(w, 2, 1, { full: true, isAI: true }); quiet(w); const s = join(w, a); return { w, a, b, s, act: (o, x = {}) => rules.act(w, a, o, x, s) }; };
 const men = (w, id = 1) => simOf(w).units.filter((u) => u.role === 'army' && u.nationId === id);
 
-test('cepheye gönderme: stoktan düşer, sınır, geri çağırma, çıkışta stoğa dönüş', () => {
+test('cepheye gönderme: stoktan düşer, sınırsız, geri çağırma, çıkışta stoğa dönüş', () => {
   const { w, a, s, act } = setup(); assert.equal(act('frontSend', { count: 21 }).ok, false); assert.equal(act('frontSend', { count: 0 }).ok, false); assert.equal(act('frontSend', { count: 1.5 }).ok, false); assert.equal(act('frontRecall').ok, false);
-  const r = act('frontSend', { count: 8 }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 12); assert.equal(men(w).length, 8); assert.ok(act('frontSend', { count: 12 }).ok, 'sınır yok'); assert.equal(a.units.rifleman, 0); assert.equal(men(w).length, ARMY_MAX, 'fazlası sırada'); run(w, 1); assert.equal(last(s, 'army').n, ARMY_MAX); assert.equal(last(s, 'army').wait, 20 - ARMY_MAX); for (const e of men(w).slice(0, 5)) hurt(w, e, 1e6, null); run(w, 6); assert.ok(men(w).length > ARMY_MAX - 5, 'ölenin yerine sıradaki iner'); a.units.rifleman += 5; /* ölenler */
+  const r = act('frontSend', { count: 8 }); assert.ok(r.ok, r.err); assert.equal(a.units.rifleman, 12); assert.equal(men(w).length, 8); assert.ok(act('frontSend', { count: 12 }).ok, 'sınır yok'); assert.equal(a.units.rifleman, 0); assert.equal(men(w).length, 20, 'hepsi anında cepheye iner'); run(w, 1); assert.equal(last(s, 'army').n, 20); assert.equal(last(s, 'army').wait, 0); for (const e of men(w).slice(0, 5)) hurt(w, e, 1e6, null); run(w, 1); assert.equal(men(w).length, 15); a.units.rifleman += 5; /* ölenler */
   assert.ok(act('frontRecall').ok); assert.equal(a.units.rifleman, 20); assert.equal(men(w).length, 0); assert.equal(last(s, 'army').n, 0);
   act('frontSend', { count: 5 }); hurt(w, men(w)[0], 1e6, null); run(w, 1); assert.equal(last(s, 'army').lost, 1); core.leavePlayer(w, s); assert.equal(a.units.rifleman, 19, 'ölen dönmez, kalan döner'); assert.equal(men(w).length, 0);
+  void ARMY_MAX;
 });
 test('piyadenin vurduğu asker yarı ödül verir; oyuncunun kendi vuruşu tam', () => {
   const { w, a, b, s, act } = setup(); act('frontSend', { count: 1 }); const e = men(w)[0], half = UNITS.rifleman.reward / 2; let paid = 0; const add = deps.addMoney; deps.addMoney = (_w, n, m) => { if (n === a) paid += m; };

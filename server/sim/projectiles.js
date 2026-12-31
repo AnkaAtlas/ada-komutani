@@ -4,7 +4,7 @@ import { simOf, queryBox, HIST, emitHit, emitShot, F } from './state.js';
 import { sweepStatic, segUnit, H } from './collide.js';
 import { hurt, explode, damageBuilding } from './damage.js';
 
-const G = 9.81, MAX_PROJ = 1500;
+const G = 9.81, MAX_PROJ = 100000;
 /** Mermi ekler. Hız toplamdır (taşıyıcı dahil). lag: gecikme telafisi (tik). src: {owner,pid,nationId,name?,ref?} */
 export function addProj(world, wid, x, y, z, vx, vy, vz, src, mul = 1, lag = 0, skipB = null) {
   const S = simOf(world); if (S.proj.length >= MAX_PROJ) return null; const w = WEAPONS[wid], p = S.pool.pop() || {};

@@ -176,7 +176,7 @@ test('ikmal uçağı sandık bırakır, oyuncu alınca ödül', () => {
 // ---------- Garnizon ve baskın ----------
 test('garnizon stoktan çıkar, ölünce düşer, izlenmeyince döner', () => {
   const w = mkWorld(), a = mkNation(w, 1, 0, { score: 1e4 }), c = mkNation(w, 3, 1, { isAI: true, full: true, units: { rifleman: 20, tank: 3, jeep: 4, patrol: 4, heli: 3, fighter: 2 } }); quiet(w); const s = join(w, a), e = foot(w, s); rel(w, a, c, 'war'); const hold = () => { if (!e.removed) { e.x = c.x + 330; e.z = c.z; e.y = 2.2; e.hp = 100; } }; run(w, 12, hold);
-  const g = () => [...w.ents.values()].filter((u) => u.role === 'garrison'), by = (f) => g().filter(f).length; assert.ok(by((u) => u.cls === 'soldier') >= 6 && by((u) => u.cls === 'soldier') <= 10); assert.ok(by((u) => u.cls === 'land') >= 1 && by((u) => u.cls === 'land') <= 4); assert.ok(by((u) => u.def.branch === 'air') <= 2); assert.equal(c.units.rifleman, 20);
+  const g = () => [...w.ents.values()].filter((u) => u.role === 'garrison'), by = (f) => g().filter(f).length; assert.ok(by((u) => u.cls === 'soldier') >= 6); assert.ok(by((u) => u.cls === 'land') >= 1); assert.equal(c.units.rifleman, 20);
   const v = g().find((u) => u.cls === 'soldier'); hurt(w, v, 1e4, src(e, 'rifle')); assert.equal(c.units.rifleman, 19); if (!e.removed) { e.x = 0; e.z = 0; } a.x; run(w, 0.1); sim.leavePlayer(w, s); run(w, 3); assert.equal(g().length, 0); assert.equal(c.units.rifleman, 19);
 });
 test('gemi rotası adaların çevresinden dolaşır', () => {

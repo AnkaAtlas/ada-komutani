@@ -1,0 +1,29 @@
+services:
+  ada-komutani:
+    build: .
+    container_name: ada-komutani
+    restart: unless-stopped
+    ports:
+      # Nginx ters vekil aynı sunucudaysa "127.0.0.1:${PORT:-3000}:3000" kullanabilirsin.
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Konteyner içi sabit yollar; TRUST_PROXY, ADMIN_PASSWORD ve WS_MAX_PAYLOAD .env dosyasından okunur.
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /app/data
+    volumes:
+      - ada_data:/app/data
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ada_data:

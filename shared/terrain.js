@@ -153,8 +153,7 @@ export function occupancy(nation) { const m = new Map(); for (const b of nation.
 export function canPlace(nation, type, cx, cz, rot) {
   const def = BUILDINGS[type]; if (!def || type === 'hq') return { ok: false, err: 'Bu bina kurulamaz' };
   if (![0, 1, 2, 3].includes(rot) || !Number.isInteger(cx) || !Number.isInteger(cz)) return { ok: false, err: 'Geçersiz konum' };
-  if (hqLevel(nation) < def.hq) return { ok: false, err: `Karargâh seviye ${def.hq} gerekli` };
-  if (nation.buildings.filter((b) => b.type === type).length >= def.max) return { ok: false, err: 'Bu binadan daha fazla kurulamaz' };
+  if (def.max != null && nation.buildings.filter((b) => b.type === type).length >= def.max) return { ok: false, err: 'Bu binadan daha fazla kurulamaz' };
   return fits(nation, type, cx, cz, rot);
 }
 /** Yalnız yer denetimi: kara, boşluk, kıyı */

@@ -6,14 +6,16 @@ import { simOf, addEnt, removeEnt, rnd, F, seenBy } from './state.js';
 import { groundY, natInfo, pushOut, supportY } from './collide.js';
 import { initSoldier, initVehicle, stepUnitAI } from './ai.js';
 
-export const GARRISON_MAX = { soldier: 10, land: 4, sea: 3, air: 2 };
-const TOTAL = 110, grp = (t) => { const c = UNITS[t].cls; return c === 'soldier' || c === 'land' || c === 'sea' ? c : 'air'; };
+export const GARRISON_MAX = null;
+const grp = (t) => { const c = UNITS[t].cls; return c === 'soldier' || c === 'land' || c === 'sea' ? c : 'air'; };
 const ORDER = UNIT_TYPES.filter((t) => t !== 'cargo').sort((a, b) => UNITS[b].cost - UNITS[a].cost);
 
 export function stepGarrison(world, dt) {
   const S = simOf(world), now = world.time;
   for (const n of world.nations.values()) {
-    let g = S.garrisons.get(n.id); if ((n.id + S.tick) % 20 === 0) g = review(world, S, n, g, now); if (!g) continue;
+    let g = S.garrisons.get(n.id);
+    if (n.eliminated) { if (g) { for (const e of g.m) removeEnt(world, e); S.garrisons.delete(n.id); } continue; }
+    if ((n.id + S.tick) % 20 === 0) g = review(world, S, n, g, now); if (!g) continue;
     for (let i = 0; i < g.m.length; i++) { const e = g.m[i]; if (e.removed) { g.m[i--] = g.m[g.m.length - 1]; g.m.pop(); continue; } stepUnitAI(world, e, dt); }
   }
   for (const [id, g] of S.garrisons) if (!world.nations.has(id)) { for (const e of g.m) removeEnt(world, e); S.garrisons.delete(id); }
@@ -22,9 +24,9 @@ function review(world, S, n, g, now) {
   const th = S.threats.get(n.id); let hot = false, air = false, sea = false; if (th) for (const u of th) { if (u.removed) continue; const d = Math.hypot(u.x - n.x, u.z - n.z); if (d < 1300) { hot = true; if (d < 1100 && (u.cls === 'sea' || u.armor === 'air')) sea = sea || u.cls === 'sea'; air = true; } }
   const seen = seenBy(S, n.x, n.z, hot || (g && now - g.hotAt < 25) ? 1500 : 1100); if (!seen || !Object.values(n.units).some((c) => c > 0)) { if (g) { for (const e of g.m) removeEnt(world, e); S.garrisons.delete(n.id); } return null; }
   if (!g) S.garrisons.set(n.id, g = { m: [], hotAt: -1e9 }); if (hot) g.hotAt = now; const alert = now - g.hotAt < 25;
-  const cap = { soldier: alert ? 10 : 4, land: alert ? 4 : 1, sea: alert && (sea || air) ? 3 : alert ? 1 : 0, air: alert ? 2 : 0 }, out = {}, by = { soldier: 0, land: 0, sea: 0, air: 0 };
+  const cap = { soldier: alert ? (GARRISON_MAX?.soldier ?? Infinity) : 4, land: alert ? (GARRISON_MAX?.land ?? Infinity) : 1, sea: alert && (sea || air) ? (GARRISON_MAX?.sea ?? Infinity) : alert ? 1 : 0, air: alert ? (GARRISON_MAX?.air ?? Infinity) : 0 }, out = {}, by = { soldier: 0, land: 0, sea: 0, air: 0 };
   for (const e of g.m) { if (e.removed) continue; out[e.type] = (out[e.type] || 0) + 1; const k = grp(e.type); if (out[e.type] > (n.units[e.type] || 0) || ++by[k] > cap[k]) { out[e.type]--; if (e.cls === 'plane' || e.cls === 'heli' || now - e.hurtAt > 4) { removeEnt(world, e); } } }
-  let made = 0; for (const t of ORDER) { const k = grp(t); while (by[k] < cap[k] && (n.units[t] || 0) > (out[t] || 0) && made < 3 && S.units.length < TOTAL + 60) { const e = spawn(world, S, n, g, t); if (!e) break; out[t] = (out[t] || 0) + 1; by[k]++; made++; } }
+  let made = 0; for (const t of ORDER) { const k = grp(t); while (by[k] < cap[k] && (n.units[t] || 0) > (out[t] || 0) && made < 20) { const e = spawn(world, S, n, g, t); if (!e) break; out[t] = (out[t] || 0) + 1; by[k]++; made++; } }
   // Devriye hedefleri
   const L = natInfo(world, n).landR, foe = th?.find((u) => !u.removed && u.hp > 0 && Math.hypot(u.x - n.x, u.z - n.z) < 700); g.ang = (g.ang || Math.random() * 6) + 0.08;
   for (const e of g.m) {

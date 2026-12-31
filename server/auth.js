@@ -2,6 +2,7 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { NATION_COLORS, AI_PER_PLAYER } from '../shared/config.js';
 import { createNation, ensureAICount, cleanNationName, foldName, freeSlot, nationNameTaken } from './rules.js';
+import { clientIp } from './bans.js';
 
 const TOKEN_LIFE = 30 * 24 * 3600, BODY_MAX = 4096;
 const NAME_RE = /^[A-Za-z0-9_çğıöşüÇĞİÖŞÜâîûÂÎÛ]{3,16}$/;
@@ -21,7 +22,7 @@ export function createLimiter(max, windowSec) {
   };
 }
 
-export function createAuth({ world, db, bans = null, onLogout = () => {}, limits = {} }) {
+export function createAuth({ world, db, bans = null, onLogout = () => {}, limits = {}, trustProxy = false }) {
   const badLogin = createLimiter(limits.badLogin ?? 10, 60), logins = createLimiter(limits.login ?? 60, 60), registers = createLimiter(limits.register ?? 12, 600);
   const issue = (id) => {
     const t = randomBytes(32).toString('base64url'), now = Date.now() / 1000;
@@ -90,7 +91,7 @@ export function createAuth({ world, db, bans = null, onLogout = () => {}, limits
     verify: (t) => (typeof t === 'string' && t.length > 20 && t.length < 100 ? db.sessionAccount(tokenHash(t), Date.now() / 1000) : undefined),
     register, login,
     async handle(req, res, path) {
-      const ip = req.socket.remoteAddress || '?';
+      const ip = clientIp(req, trustProxy) || '?';
       try {
         if (path === '/api/info') {
           if (req.method !== 'GET') throw fail(405, 'Yöntem desteklenmiyor.');

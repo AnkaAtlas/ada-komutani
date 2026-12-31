@@ -1,11 +1,27 @@
 node_modules/
 client/dist/
-# oyuncu hesapları ve ilerleme: asla paylaşılmaz
-data/
+
+# oyuncu hesapları, veri tabanı ve yedekler: asla paylaşılmaz
+data/*
+!data/.gitkeep
+data/yedek/
 *.db
+*.db-wal
+*.db-shm
 *.db-*
-.env*
+
+# ortam değişkenleri (örnek dosya hariç)
+.env
+.env.*
+!.env.example
+
+# günlükler ve geçici dosyalar
 *.log
+npm-debug.log*
+tools/blender/__pycache__/
 __pycache__/
+*.pyc
 *.blend1
+.DS_Store
+Thumbs.db
 .claude/

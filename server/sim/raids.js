@@ -1,6 +1,6 @@
 // Baskınlar: stoktan düşer, yolda soyut; hedef izleniyorsa gerçek varlıklarla, yoksa soyut savaş. Kalanlar stoğa döner.
 import { UNITS, UNIT_TYPES, BUILDINGS, DEFENSE, researchMul } from '../../shared/config.js';
-import { atWar, isShielded, isActive, relStatus, relation, rootOf, rootId } from '../world.js';
+import { atWar, isShielded, isActive, relStatus, relation, rootOf, rootId, isActiveAI } from '../world.js';
 import { hqLevel } from '../../shared/terrain.js';
 import { simOf, addEnt, removeEnt, stock, rnd, F, seenBy } from './state.js';
 import { groundY, natInfo, buildingAt, pushOut } from './collide.js';
@@ -9,13 +9,14 @@ import { damageBuilding } from './damage.js';
 import { seaPath, pathAt, convoyUp, convoyDown, stepConvoy, stepDecks, HIRED_MAX } from './convoy.js';
 import { stepRiders, landRiders } from './players.js';
 
-/** Oyuncunun filo ve birlik sayısı sınırsızdır (stoğu kadar). AI_RAIDS yalnız yapay zekâ devletleri için; FIELD: bir adada aynı anda sahaya inen baskın birliği, fazlası sırasını gemide bekler */
-export const AI_RAIDS = 3, ATTACK_TIME = 210, FIELD = 150;
-const tooMany = (S, n) => n.isAI && S.raids.filter((r) => r.from === n.id).length >= AI_RAIDS;
+/** Oyuncunun ve yapay zekânın filo/birlik sayısı sınırsızdır (stoğu kadar); null = sınırsız */
+export const AI_RAIDS = null, ATTACK_TIME = 210, FIELD = null;
+const tooMany = () => false;
 /** Kalabalık baskına, bütün dalgaları çıkarabilsin diye daha uzun süre */
 const attackTime = (r) => ATTACK_TIME * Math.max(1, r.sent / 80);
 const OK_TYPES = new Set(UNIT_TYPES.filter((t) => t !== 'cargo')), SLOTS = { rifleman: 1, jeep: 3, apc: 5, tank: 6 }, HOLD = 14;
-const LIM = { soldier: 14, land: 6, sea: 6, air: 4 }, WATCH = 2000;
+const WATCH = 2000;
+const deadNation = (world, n) => !n || !!n.eliminated || (n.isAI && !isActiveAI(world, n));
 const ok = (data) => ({ ok: true, data }), err = (e) => ({ ok: false, err: e });
 const total = (r) => { let n = 0; for (const t in r.units) n += r.units[t]; return n; };
 const owner = (world, id) => { const n = rootOf(world, world.nations.get(id)), p = n && !n.isAI ? simOf(world).players.get(n.accountId) : null; return p || null; };
@@ -30,7 +31,8 @@ function launch(world, S, n, to, want, kind, least = 35) {
 }
 /** Asker gönderme: kendi başka adana konuşlanır, müttefik ya da barıştaki devletin ordusuna katılır. İlişki yolda bozulursa filo geri döner */
 export function startAid(world, n, args) {
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); const st = relStatus(world, n.id, to.id); if (st === 'war' || st === 'enemy') return err('Düşmanına asker verilmez: baskın gönder'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
+  if (deadNation(world, n)) return err('Bu devlet yok edildi');
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || to.eliminated || rootOf(world, to)?.eliminated) return err('Geçersiz hedef'); const st = relStatus(world, n.id, to.id); if (st === 'war' || st === 'enemy') return err('Düşmanına asker verilmez: baskın gönder'); if (tooMany(S, n)) return err('Çok fazla filo yolda');
   const r = launch(world, S, n, to, args.units, 'aid'); if (r.err) return err(r.err); r.was = st; if (st !== 'self') banner(world, to.id, 'Yardım yolda', `${n.name} sana ${listOf(r.units)} gönderdi. Tahmini varış: ${Math.round(r.travel)} sn`, 'good'); return ok({ id: r.id, eta: r.t1 });
 }
 const listOf = (u) => Object.entries(u).filter(([, c]) => c > 0).map(([t, c]) => `${c} ${UNITS[t].name}`).join(', ');
@@ -48,13 +50,15 @@ function deliver(world, S, r, from, to) {
   banner(world, dst.id, 'Yardım ulaştı', `${from.name} gönderdi: ${text}. Artık senin ordundalar.`, 'good'); banner(world, from.id, 'Askerlerin ulaştı', `${text}, ${dst.name} ordusuna katıldı.`, 'good'); world.out.news(`${from.name}, ${dst.name} devletine asker gönderdi.`, 'ally', [from.id, dst.id]);
 }
 export function startRaid(world, n, args) {
-  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'war') return err('Baskın için savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
+  if (deadNation(world, n)) return err('Bu devlet yok edildi');
+  const S = simOf(world), to = world.nations.get(args?.to); if (!to || to === n || to.eliminated || rootOf(world, to)?.eliminated) return err('Geçersiz hedef'); if (relStatus(world, n.id, to.id) !== 'war') return err('Baskın için savaş gerekli'); if (isShielded(world, to)) return err('Hedef kalkan altında');
   if (tooMany(S, n)) return err('Çok fazla filo yolda');
   const r = launch(world, S, n, to, args.units, 'raid', Math.max(35, relation(world, n.id, to.id).warAt - world.time + 3)); /* hazırlık sürerken yola çıkabilir, savaş başlayınca varır */ if (r.err) return err(r.err); const { travel } = r;
   world.out.news(`${n.name}, ${to.name} üzerine baskın başlattı!`, 'war', [n.id, to.id]); banner(world, to.id, 'Baskın geliyor!', `${n.name} kuvvetleri adana yöneldi. Tahmini varış: ${Math.round(travel)} sn`); return ok({ id: r.id, eta: r.t1 });
 }
 /** Gemiyle yolculuk: savaş gerekmez, stoktan bir çıkarma gemisi kullanır, varınca gemi döner */
 export function startTrip(world, n, to) {
+  if (deadNation(world, n) || !to || to.eliminated) return err('Geçersiz hedef');
   const S = simOf(world); if (!((n.units.landing || 0) >= 1)) return err('Stokta Çıkarma Gemisi yok');
   stock(world, n, 'landing', -1); const travel = Math.max(20, Math.min(170, Math.hypot(to.x - n.x, to.z - n.z) / 45)), r = { id: S.raidId++, kind: 'trip', from: n.id, to: to.id, units: { landing: 1 }, state: 'out', t0: world.time, t1: world.time + travel, travel, x: n.x, z: n.z, ents: [], real: false, until: 0, razed: 0, dirty: true, tick: 0, sent: 1 }; S.raids.push(r); return ok({ id: r.id, eta: r.t1 });
 }
@@ -68,17 +72,21 @@ function retreat(world, r) {
   if (r.real) { r.state = 'leave'; r.until = world.time + 45; const n = to || { x: r.x, z: r.z }; for (const e of r.ents) if (!e.removed) { const a = e.ai; a.b = null; a.mode = 'go'; a.leave = true; a.noDog = true; a.beach = false; a.hold2 = null; const d = Math.hypot(e.x - n.x, e.z - n.z) || 1; a.gx = n.x + (e.x - n.x) / d * 2600; a.gz = n.z + (e.z - n.z) / d * 2600; a.gy = 320; a.arrive = 0; } return; }
   r.state = 'return'; const f = world.nations.get(r.from), p = was === 'out' ? Math.min(1, (world.time - r.t0) / r.travel) : 1; r.sx = r.x; r.sz = r.z; r.t0 = world.time; r.t1 = world.time + Math.max(5, r.travel * p * 0.8); if (!f) r.t1 = world.time;
 }
-function finish(world, S, r, quiet = false) {
-  landRiders(world, r, null); convoyDown(world, r); for (const e of r.ents) removeEnt(world, e); r.ents.length = 0; if (r.kind !== 'raid') quiet = true; const n = world.nations.get(r.from), to = world.nations.get(r.to), left = total(r); if (n) for (const t in r.units) if (r.units[t] > 0) stock(world, n, t, r.units[t]);
-  S.raids.splice(S.raids.indexOf(r), 1); r.done = true; r.dirty = true; if (n && to && !quiet) world.out.news(left ? `${n.name} baskını sona erdi: ${r.razed} bina yıkıldı, ${left}/${r.sent} birlik döndü.` : `${n.name} baskın kuvveti ${to.name} önünde yok edildi.`, 'war', [n.id, to.id]);
+function finish(world, S, r, quiet = false, returnUnits = true) {
+  landRiders(world, r, null); convoyDown(world, r); for (const e of r.ents) removeEnt(world, e); r.ents.length = 0; if (r.kind !== 'raid') quiet = true; const n = world.nations.get(r.from), to = world.nations.get(r.to), left = total(r);
+  if (returnUnits && n && !deadNation(world, n) && !n.owner) for (const t in r.units) if (r.units[t] > 0) stock(world, n, t, r.units[t]);
+  const idx = S.raids.indexOf(r); if (idx >= 0) S.raids.splice(idx, 1); r.done = true; r.dirty = true; if (n && to && !quiet) world.out.news(left ? `${n.name} baskını sona erdi: ${r.razed} bina yıkıldı, ${left}/${r.sent} birlik döndü.` : `${n.name} baskın kuvveti ${to.name} önünde yok edildi.`, 'war', [n.id, to.id]);
 }
 /** Baskındaki birlikleri hemen stoğa yazar. from: devlet id ya da 0 (hepsi) */
-export function returnRaids(world, from) { const S = simOf(world); for (const r of S.raids.slice()) if (!from || r.from === from) finish(world, S, r, true); }
+export function returnRaids(world, from) { const S = simOf(world); for (const r of S.raids.slice()) if (!from || r.from === from) finish(world, S, r, true, true); }
+/** Elenen AI devletinin tüm aktif baskınlarını stoğa geri döndürmeden iptal eder ve varlıklarını temizler. */
+export function cancelRaids(world, from) { const S = simOf(world); for (const r of S.raids.slice()) if (!from || r.from === from) { r.units = {}; finish(world, S, r, true, false); } }
 
 export function stepRaids(world, dt) {
   const S = simOf(world), now = world.time;
   for (let i = S.raids.length - 1; i >= 0; i--) {
-    const r = S.raids[i]; if (!r) continue; /* fetih sırasında liste kısalabilir */ const from = world.nations.get(r.from), to = world.nations.get(r.to); if (!from) { convoyDown(world, r); for (const e of r.ents) removeEnt(world, e); S.raids.splice(i, 1); continue; }
+    const r = S.raids[i]; if (!r) continue; /* fetih sırasında liste kısalabilir */ const from = world.nations.get(r.from), to = world.nations.get(r.to);
+    if (!from || from.owner || deadNation(world, from)) { r.units = {}; finish(world, S, r, true, false); continue; }
     if (r.state !== 'return' && (!to || (r.kind === 'aid' ? !aidOk(world, r) : r.kind !== 'trip' && ((r.state === 'out' ? relStatus(world, r.from, r.to) !== 'war' : !atWar(world, r.from, r.to)) || isShielded(world, to))))) { if (r.state !== 'leave') { retreat(world, r); } }
     if (!total(r)) { finish(world, S, r); continue; }
     if (r.state === 'return') { const k = Math.min(1, (now - r.t0) / Math.max(0.1, r.t1 - r.t0)); r.x = r.sx + (from.x - r.sx) * k; r.z = r.sz + (from.z - r.sz) * k; if (k >= 1) finish(world, S, r); continue; }
@@ -125,18 +133,21 @@ function materialize(world, S, r, from, to) {
   r.real = true; r.ents = []; r.out = {}; r.nextWave = world.time + 8; r.ang ??= Math.atan2(from.z - to.z, from.x - to.x); r.fresh = r.until - world.time > attackTime(r) - 5; wave(world, S, r, from, to);
 }
 function wave(world, S, r, from, to) {
-  let busy = 0; for (const q of S.raids) if (q.real && q.to === r.to) busy += q.ents.length; if (busy >= FIELD) { r.until += 12; return; } // ada dolu: sıradaki dalgada
+  if (FIELD != null) { let busy = 0; for (const q of S.raids) if (q.real && q.to === r.to) busy += q.ents.length; if (busy >= FIELD) { r.until += 12; return; } }
   const R0 = standOff(world, from, to, r.fresh), c = Math.cos(r.ang), s = Math.sin(r.ang), cnt = { soldier: 0, land: 0, sea: 0, air: 0 }, free = (t) => (r.units[t] || 0) - (r.out[t] || 0), L = natInfo(world, to).landR; r.fresh = false;
   for (const e of r.ents) if (!e.removed) { const k = UNITS[e.type].cls; cnt[k === 'plane' || k === 'heli' ? 'air' : k]++; }
   const put = (t, x, y, z, yaw) => { const e = addEnt(world, t, from.id, x, y, z, yaw, { role: 'raid', ref: r }); r.out[t] = (r.out[t] || 0) + 1; r.ents.push(e); return e; }, inYaw = Math.atan2(c, s);
   // Stokta çıkarma gemisi yoksa kara birlikleri kiralık nakliye gemisiyle taşınır
-  const landLeft = () => ['rifleman', 'jeep', 'apc', 'tank'].reduce((s, t) => s + Math.max(0, free(t)), 0); let hire = r.units.landing > 0 ? 0 : HIRED_MAX - r.ents.filter((e) => !e.removed && e.hired && e.ai.hold).length;
-  for (const t of ['landing', 'destroyer', 'patrol']) while ((free(t) > 0 || (t === 'landing' && hire > 0 && landLeft() > 0 && cnt.soldier < LIM.soldier + 6)) && cnt.sea < LIM.sea) {
+  const landLeft = () => ['rifleman', 'jeep', 'apc', 'tank'].reduce((sum, t) => sum + Math.max(0, free(t)), 0);
+  const landSlotsLeft = () => ['rifleman', 'jeep', 'apc', 'tank'].reduce((sum, t) => sum + Math.max(0, free(t)) * SLOTS[t], 0);
+  const maxHire = HIRED_MAX == null ? Math.ceil(landSlotsLeft() / HOLD) : HIRED_MAX;
+  let hire = r.units.landing > 0 ? 0 : Math.max(0, maxHire - r.ents.filter((e) => !e.removed && e.hired && e.ai.hold).length);
+  for (const t of ['landing', 'destroyer', 'patrol']) while (free(t) > 0 || (t === 'landing' && hire > 0 && landLeft() > 0)) {
     const hired = t === 'landing' && !(r.units.landing > 0); if (hired) hire--; const k = cnt.sea++, off = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (t === 'destroyer' ? 150 : 70), dist = R0 + (t === 'destroyer' ? 250 : 0), x = to.x + c * dist - s * off, z = to.z + s * dist + c * off, e = put(t, x, 0, z, inYaw), a = r.ang + off / 900; e.hired = hired; initVehicle(e, { spd: UNITS[t].speed * 0.6, pad: 60 }); if (hired) e.ai.slow = 1;
-    if (t === 'landing') { const b = beachPoint(world, to, r.ang + off / Math.max(120, L) * 0.6); Object.assign(e.ai, { beachP: b, beach: true, gx: b.lx, gz: b.lz, arrive: 4, slow: hired ? 1.35 : 0.95, hold: {} }); let room = HOLD; for (const u of ['tank', 'apc', 'jeep', 'rifleman']) while (free(u) > 0 && room >= SLOTS[u] && cnt[UNITS[u].cls] < LIM[UNITS[u].cls] + 6) { room -= SLOTS[u]; e.ai.hold[u] = (e.ai.hold[u] || 0) + 1; r.out[u] = (r.out[u] || 0) + 1; cnt[UNITS[u].cls]++; } }
+    if (t === 'landing') { const b = beachPoint(world, to, r.ang + off / Math.max(120, L) * 0.6); Object.assign(e.ai, { beachP: b, beach: true, gx: b.lx, gz: b.lz, arrive: 4, slow: hired ? 1.35 : 0.95, hold: {} }); let room = HOLD; for (const u of ['tank', 'apc', 'jeep', 'rifleman']) while (free(u) > 0 && room >= SLOTS[u]) { room -= SLOTS[u]; e.ai.hold[u] = (e.ai.hold[u] || 0) + 1; r.out[u] = (r.out[u] || 0) + 1; cnt[UNITS[u].cls]++; } }
     else { const d = t === 'destroyer' ? Math.max(L + 330, 620) : L + 190; Object.assign(e.ai, { gx: to.x + Math.cos(a) * d, gz: to.z + Math.sin(a) * d, arrive: 40 }); }
   }
-  for (const t of ['fighter', 'bomber', 'heli']) while (free(t) > 0 && cnt.air < LIM.air) {
+  for (const t of ['fighter', 'bomber', 'heli']) while (free(t) > 0) {
     const k = cnt.air++, a = r.ang + rnd(-0.5, 0.5), dist = R0 + 350 + k * 120, e = put(t, to.x + Math.cos(a) * dist, t === 'heli' ? 60 : 260 + k * 25, to.z + Math.sin(a) * dist, Math.atan2(Math.cos(a), Math.sin(a))); e.flags |= F.AIR; initVehicle(e, { spd: t === 'heli' ? 0 : 190, mode: 'attack', bombs: 6, agm: t === 'bomber' ? 2 : 0, gx: to.x, gz: to.z }); if (t !== 'heli') { e.vx = -Math.cos(a) * 190; e.vz = -Math.sin(a) * 190; }
   }
 }
